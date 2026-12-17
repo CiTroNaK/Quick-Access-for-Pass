@@ -218,6 +218,8 @@ struct DatabaseManagerMigrationV14Tests {
                     expiresAt DATETIME, appTeamID TEXT, allowed INTEGER NOT NULL
                 );
                 -- Empty offline tables already exist at v13; no offline content migration fixture is needed.
+                -- v1 created `items`; later migrations (v18) alter it.
+                CREATE TABLE items (id TEXT PRIMARY KEY);
                 CREATE TABLE offlineItems (itemId TEXT PRIMARY KEY, vaultId TEXT NOT NULL);
                 CREATE TABLE offlineSnapshots (vaultId TEXT NOT NULL, itemId TEXT NOT NULL);
                 CREATE TABLE grdb_migrations (identifier TEXT PRIMARY KEY);

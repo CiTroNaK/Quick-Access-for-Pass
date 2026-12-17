@@ -22,6 +22,7 @@ struct ItemDetailView: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     @AccessibilityFocusState var focusedRowID: DetailRow.ID?
     @State private var scrolledRowID: DetailRow.ID?
 
@@ -89,6 +90,9 @@ struct ItemDetailView: View {
                 if let location = viewModel.folderLocation(for: item.id), !location.path.isEmpty {
                     folderPathLine(location.path)
                 }
+                if let lastUsed = item.mostRecentUseAt {
+                    lastUsedLine(lastUsed)
+                }
             }
             Spacer()
             Button("Close", systemImage: "xmark", action: onBack)
@@ -113,6 +117,31 @@ struct ItemDetailView: View {
         .help(path)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: path))
+    }
+
+    private func lastUsedLine(_ date: Date) -> some View {
+        let text = Self.lastUsedText(for: date, relativeTo: .now, locale: locale)
+        return HStack(spacing: 3) {
+            Image(systemName: "clock").accessibilityHidden(true)
+            Text(verbatim: text).lineLimit(1)
+        }
+        .font(.caption2)
+        .foregroundStyle(.tertiary)
+        .help(date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: text))
+    }
+
+    /// Newer of local and account-wide use, e.g. "Last used yesterday", in the view's locale.
+    nonisolated static func lastUsedText(for date: Date, relativeTo now: Date, locale: Locale) -> String {
+        let relative = Date.RelativeFormatStyle(presentation: .named, unitsStyle: .wide, locale: locale)
+            .format(min(date, now))
+        var resource = LocalizedStringResource(
+            "Last used \(relative)",
+            comment: "Item detail header line. Placeholder is a localized relative time such as 'yesterday' or '3 days ago'."
+        )
+        resource.locale = locale
+        return String(localized: resource)
     }
 
     private var itemSubtitle: String {

@@ -38,11 +38,11 @@ struct DatabaseManagerMigrationV17Tests {
         // No codec/key provider is available to this isolated migration fixture.
     }
 
-    @Test("fresh databases register all seventeen migrations and six metadata-only tables")
+    @Test("fresh databases register v17 and its six metadata-only tables")
     func freshSchema() throws {
         let database = try DatabaseManager(inMemory: true, passphrase: Data("synthetic".utf8))
         try database.reader.read { (db: Database) throws -> Void in
-            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") == 17)
+            #expect(try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations").contains("v17"))
             for table in ["folders", "folderAncestors", "folderCatalogState", "folderItemMemberships", "offlineFolders", "offlineSyncCaptureFolders"] {
                 #expect(try db.tableExists(table))
             }

@@ -36,6 +36,10 @@ nonisolated struct CLIItem: Codable, Sendable {
     let flags: [String]
     let createTime: String
     let modifyTime: String
+    /// Account-wide last use reported by Pass CLI 2.7.1+, or `nil` when never used or not reported.
+    /// Usage metadata only: deliberately absent from `CodingKeys`, so it is never encoded into
+    /// offline snapshots, shape validation, or list/view agreement comparisons.
+    let lastUseTime: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -45,6 +49,10 @@ nonisolated struct CLIItem: Codable, Sendable {
         case content, state, flags
         case createTime = "create_time"
         case modifyTime = "modify_time"
+    }
+
+    private enum UsageCodingKeys: String, CodingKey {
+        case lastUseTime = "last_use_time"
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +66,9 @@ nonisolated struct CLIItem: Codable, Sendable {
         flags = try container.decodeIfPresent([String].self, forKey: .flags) ?? []
         createTime = try container.decodeIfPresent(String.self, forKey: .createTime) ?? ""
         modifyTime = try container.decodeIfPresent(String.self, forKey: .modifyTime) ?? ""
+        // A malformed value must not make the whole item undecodable.
+        lastUseTime = try? decoder.container(keyedBy: UsageCodingKeys.self)
+            .decodeIfPresent(String.self, forKey: .lastUseTime)
     }
 }
 

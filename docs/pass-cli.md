@@ -60,6 +60,12 @@ The warning is advisory. Quick Access does not switch CLIs automatically because
 
 Older bundled versions are available in **Settings → Pass CLI**. The [troubleshooting guide](troubleshooting.md) covers diagnosis and safe reports.
 
+## Last use time (CLI 2.7.1+)
+
+Pass CLI 2.7.1 and newer report each item's account-wide `last_use_time`, so use in other Proton Pass apps counts too. Sync stores it as non-secret usage metadata. Item details show the newer of this time and the last copy through Quick Access as **Last used**. It does not affect search ranking, which stays local use count, match quality, then title.
+
+The value is usage, not item content. It never refreshes offline copies, is never written to encrypted snapshots and does not take part in list-versus-view agreement. A missing, null or malformed value leaves the time unknown and does not skip the item. Older CLIs report no value, so **Last used** shows only use through Quick Access.
+
 ## Personal access token support
 
 Quick Access can optionally store a Proton Pass CLI personal access token (PAT) in Keychain from **Settings → Pass CLI**.

@@ -66,7 +66,7 @@ If you add shared mutable state, prefer an actor or isolate it to `@MainActor` i
 
 1. Global Carbon hotkey → `AppDelegate.togglePanel()` → floating `NSPanel`
 2. Search query → debounced in `QuickAccessViewModel`
-3. `SearchService` runs encrypted SQLite FTS5 query + usage ranking
+3. `SearchService` runs encrypted SQLite FTS5 query + usage ranking (local `useCount`, then FTS rank and title; last-use times never affect ranking)
 4. Selected action fetches secret on demand through `PassCLIService` + `CLIRunner`
 5. `ClipboardManager` copies to pasteboard with `org.nspasteboard.ConcealedType` and auto-clear
 6. Detail rows can also be shown in **Large Type** through `LargeTypeWindowController`
@@ -259,7 +259,7 @@ policy and performs no offline-content conversion or ordinary-data wipe.
 
 ## Database Schema
 
-`DatabaseManager` currently defines **17 migrations**:
+`DatabaseManager` currently defines **18 migrations**:
 
 - **v1**
   - `vaults`
@@ -323,6 +323,10 @@ policy and performs no offline-content conversion or ordinary-data wipe.
   - sync captures folder policy generations before full-content fetch. New folder members need an originally captured/current policy and the actual invocation's fresh committed observation/membership generation, rechecked at reader planning and writer publication; no retroactive readiness/selection or replacement proof. Existing selected rows retain exact selection/request ownership, including completed newer Retry. Full content remains in the caller-owned awaited frame and the existing bounded publisher
   - the capture item's legacy-named `wasEligibleForVaultSelection` metadata flag covers active/non-excluded eligibility under originally captured vault or folder policies; captured-policy joins still distinguish their ownership. Small fallback/writer rechecks bound both folder and outer item projections, never per-item payload reads or expanded argument logs
   - changes no existing rows, FTS definitions, encrypted payload schema/AAD or Keychain policy during migration; reads no snapshot payloads or keys and performs no conversion, forced sync or ordinary-data wipe
+- **v18**
+  - adds nullable non-secret `passLastUsedAt` to `items`: Pass CLI 2.7.1+ account-wide `last_use_time`; existing rows stay unknown until the next sync
+  - it is usage, not source metadata: a change rewrites only that column and never advances offline metadata generations or refreshes snapshots. `CLIItem` decodes it outside `CodingKeys`, so it never enters encrypted snapshots, shape validation, or list/view agreement
+  - display only: item details show the newer of `lastUsedAt` and `passLastUsedAt` as **Last used**; search ranking stays `useCount`, FTS rank, then title
 
 ### Offline Mode Documentation Verification Checklist
 

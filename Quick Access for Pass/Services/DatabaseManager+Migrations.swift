@@ -10,6 +10,7 @@ nonisolated extension DatabaseManager {
         registerIncrementalOfflineMigration(&migrator)
         registerOfflineSnapshotContentMigration(&migrator)
         registerFolderMigration(&migrator)
+        registerPassUsageMigration(&migrator)
         try migrator.migrate(writer)
     }
 

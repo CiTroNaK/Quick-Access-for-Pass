@@ -2,7 +2,8 @@ import Foundation
 import GRDB
 
 nonisolated extension PassItem {
-    /// Persisted source projection only. Usage belongs to the host, not the incoming CLI result.
+    /// Persisted source projection only. Local usage belongs to the host; account-wide
+    /// `passLastUsedAt` is usage too, so neither dirties offline snapshots.
     func hasSameSourceMetadata(as other: PassItem) -> Bool {
         id == other.id && vaultId == other.vaultId && title == other.title && itemType == other.itemType
             && subtitle == other.subtitle && url == other.url && hasTOTP == other.hasTOTP && state == other.state
@@ -47,7 +48,14 @@ nonisolated extension DatabaseManager {
         var changed: Set<String> = []
         for var item in incoming.values.sorted(by: { $0.id < $1.id }) {
             if let prior = existing[item.id] {
-                guard !item.hasSameSourceMetadata(as: prior) else { continue }
+                guard !item.hasSameSourceMetadata(as: prior) else {
+                    // Account-wide usage refreshes without counting as a source change.
+                    if item.passLastUsedAt?.databaseValue != prior.passLastUsedAt?.databaseValue {
+                        try db.execute(sql: "UPDATE items SET passLastUsedAt = ? WHERE id = ?",
+                                       arguments: [item.passLastUsedAt, item.id])
+                    }
+                    continue
+                }
                 item.useCount = prior.useCount
                 item.lastUsedAt = prior.lastUsedAt
                 try item.update(db)

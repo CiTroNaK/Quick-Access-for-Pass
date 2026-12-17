@@ -2672,6 +2672,24 @@
         }
       }
     },
+    "Last used %@" : {
+      "comment" : "Item detail header line. Placeholder is a localized relative time such as 'yesterday' or '3 days ago'.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naposledy použito %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used %@"
+          }
+        }
+      }
+    },
     "Later" : {
       "localizations" : {
         "cs" : {

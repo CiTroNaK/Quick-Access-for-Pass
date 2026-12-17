@@ -15,7 +15,11 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
     let modifyTime: Date
 
     var useCount: Int
+    /// Last use through Quick Access on this Mac.
     var lastUsedAt: Date?
+    /// Account-wide last use reported by Pass CLI 2.7.1+. Usage, not source metadata:
+    /// it never dirties offline snapshots.
+    var passLastUsedAt: Date?
 
     /// Ordered list of bottom-group field identifiers (built-in type-specific +
     /// custom/extra) that were non-empty the last time the item was synced from
@@ -29,7 +33,7 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
     // column holding its JSON-encoded form.
     enum CodingKeys: String, CodingKey {
         case id, vaultId, title, itemType, subtitle, url, hasTOTP, state
-        case createTime, modifyTime, useCount, lastUsedAt
+        case createTime, modifyTime, useCount, lastUsedAt, passLastUsedAt
         case fieldKeys = "fieldKeysJSON"
     }
 
@@ -38,6 +42,7 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         subtitle: String, url: String?, hasTOTP: Bool, state: String,
         createTime: Date, modifyTime: Date,
         useCount: Int, lastUsedAt: Date?,
+        passLastUsedAt: Date? = nil,
         fieldKeys: [FieldKey] = []
     ) {
         self.id = id
@@ -52,6 +57,7 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         self.modifyTime = modifyTime
         self.useCount = useCount
         self.lastUsedAt = lastUsedAt
+        self.passLastUsedAt = passLastUsedAt
         self.fieldKeys = fieldKeys
     }
 
@@ -70,6 +76,8 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         self.modifyTime = try container.decode(Date.self, forKey: .modifyTime)
         self.useCount = try container.decode(Int.self, forKey: .useCount)
         self.lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
+        // Projections that do not select the column decode as unknown.
+        self.passLastUsedAt = try container.decodeIfPresent(Date.self, forKey: .passLastUsedAt)
 
         let itemID = self.id
         let json = try container.decodeIfPresent(String.self, forKey: .fieldKeys) ?? "[]"
@@ -97,6 +105,7 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         try container.encode(modifyTime, forKey: .modifyTime)
         try container.encode(useCount, forKey: .useCount)
         try container.encodeIfPresent(lastUsedAt, forKey: .lastUsedAt)
+        try container.encode(passLastUsedAt, forKey: .passLastUsedAt)
 
         let data: Data
         do {
@@ -159,8 +168,19 @@ extension PassItem {
             modifyTime: Self.parseDate(cliItem.modifyTime),
             useCount: 0,
             lastUsedAt: nil,
+            passLastUsedAt: cliItem.lastUseTime.flatMap(OfflineSourceModificationTime.parse),
             fieldKeys: bottom
         )
+    }
+
+    /// The newer of local and account-wide last use, for presentation and ranking.
+    var mostRecentUseAt: Date? {
+        switch (lastUsedAt, passLastUsedAt) {
+        case let (local?, pass?): max(local, pass)
+        case let (local?, nil): local
+        case let (nil, pass?): pass
+        case (nil, nil): nil
+        }
     }
 
     /// Parses explicit-zone ISO 8601 or the CLI's UTC civil form.

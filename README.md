@@ -72,6 +72,8 @@ The default shortcuts are:
 
 Folder paths stay visible in search results and item details with verified support from the actively selected Pass CLI 2.5.0 or newer. Folder names do not affect search matching.
 
+With Pass CLI 2.7.1 or newer, item details show **Last used**: the most recent use from any Proton Pass app or from Quick Access. It does not change search ranking.
+
 ## Offline Mode
 
 Keep the items you need available when you cannot reach Proton Pass. Choose individual items, a whole vault, or a folder recursively in **Settings → Offline**. Vault and folder selection include future items after successful complete sync. Folder selection follows stable identities, including moves into or out of a selected subtree after sync. Removing an item excludes it until re-selection; turning off a vault or parent folder keeps independent child-folder and individual selections.
