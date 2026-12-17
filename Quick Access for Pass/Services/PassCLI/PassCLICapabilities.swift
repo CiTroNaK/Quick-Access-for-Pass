@@ -16,7 +16,8 @@ nonisolated struct PassCLICapabilities: Sendable, Equatable {
         PassCLIVersion(major: 2, minor: 3, patch: 3),
         PassCLIVersion(major: 2, minor: 4, patch: 2),
         PassCLIVersion(major: 2, minor: 5, patch: 1),
-        PassCLIVersion(major: 2, minor: 7, patch: 0)
+        PassCLIVersion(major: 2, minor: 7, patch: 0),
+        PassCLIVersion(major: 2, minor: 8, patch: 2)
     ]
 
     /// The parsed active CLI version, or `nil` when version output is unavailable or invalid.

@@ -39,14 +39,15 @@ struct CLISyncContentProvenanceTests {
 
     @Test("exact releases are verified; other 2.5.0+ releases need agreement evidence", arguments: [
         ("2.1.4", "verified"), ("2.2.3", "verified"), ("2.3.3", "verified"), ("2.4.2", "verified"),
-        ("2.5.1", "verified"), ("2.7.0", "verified"),
+        ("2.5.1", "verified"), ("2.7.0", "verified"), ("2.8.2", "verified"),
         ("Proton Pass CLI 2.1.4 (d13561a)", "verified"), ("Proton Pass CLI 2.2.3 (38ff599)", "verified"),
         ("Proton Pass CLI 2.3.3 (0d7235d)", "verified"), ("Proton Pass CLI 2.5.1 (84186e7)", "verified"),
-        ("Proton Pass CLI 2.7.0 (ba80a19)", "verified"),
+        ("Proton Pass CLI 2.7.0 (ba80a19)", "verified"), ("Proton Pass CLI 2.8.2 (281af0b)", "verified"),
         ("2.1.3", "none"), ("2.1.5", "none"), ("2.2.2", "none"), ("2.2.4", "none"),
         ("2.3.2", "none"), ("2.3.4", "none"), ("2.4.1", "none"), ("2.4.3", "none"), ("unknown", "none"),
         ("2.5.0", "unverified"), ("2.5.2", "unverified"), ("2.6.0", "unverified"), ("2.7.1", "unverified"),
-        ("Proton Pass CLI 2.8.0 (abcdef0)", "unverified"), ("3.0.0", "unverified")
+        ("Proton Pass CLI 2.8.0 (abcdef0)", "unverified"), ("2.8.1", "unverified"), ("2.8.3", "unverified"),
+        ("3.0.0", "unverified")
     ])
     func releaseContract(version: String, expected: String) {
         let provenance = PassCLICapabilities(rawVersionString: version).snapshotContentProvenance
@@ -83,7 +84,7 @@ struct CLISyncContentProvenanceTests {
         #expect(result.contentProvenance == .completeJSONV1)
     }
 
-    @Test("each actual vault invocation retains its own completeness", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0"])
+    @Test("each actual vault invocation retains its own completeness", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0", "2.8.2"])
     func independentVaultProvenance(version: String) async throws {
         let incomplete = Self.completeNote.replacingOccurrences(of: #""note":"","#, with: "")
             .replacingOccurrences(of: #""vault_id":"vault""#, with: #""vault_id":"second-vault""#)
@@ -97,7 +98,7 @@ struct CLISyncContentProvenanceTests {
         #expect(result.contentProvenanceByVaultID["second-vault"] == .unavailable)
     }
 
-    @Test("full-list alias email survives snapshot serialization", arguments: ["2.4.2", "2.5.1", "2.7.0"])
+    @Test("full-list alias email survives snapshot serialization", arguments: ["2.4.2", "2.5.1", "2.7.0", "2.8.2"])
     func aliasEmailRetainsCompleteProvenance(version: String) async throws {
         let json = Self.completeNote
             .replacingOccurrences(of: #""Note":null"#, with: #""Alias":null"#)
@@ -156,6 +157,20 @@ struct CLISyncContentProvenanceTests {
     func topLevelFoldersKeyIsIgnored() async throws {
         let json = Self.completeNote.replacingOccurrences(of: "}]}", with: #"}],"folders":[{"folder_id":"f","folder_name":"Synthetic","parent_id":null}]}"#)
         let runner = ProvenanceListRunner(version: "2.7.0", lists: [
+            "share": Data(json.utf8), "second-share": Data(#"{"items":[],"folders":[]}"#.utf8)
+        ])
+        let result = try await PassCLIService(cliPath: "/synthetic/pass-cli", runner: runner).fetchAllItems()
+        #expect(result.items.count == 1)
+        #expect(result.contentProvenanceByVaultID["vault"] == .completeJSONV1)
+    }
+
+    @Test("2.7.1+ last_use_time and pinned item keys keep full-list provenance")
+    func lastUseTimeAndPinnedKeysAreIgnoredByShapeValidation() async throws {
+        let json = Self.completeNote.replacingOccurrences(
+            of: #""modify_time":"2026-10-01T12:00:00","#,
+            with: #""modify_time":"2026-10-01T12:00:00","last_use_time":"2026-10-02T08:30:00","pinned":true,"#
+        )
+        let runner = ProvenanceListRunner(version: "2.8.2", lists: [
             "share": Data(json.utf8), "second-share": Data(#"{"items":[],"folders":[]}"#.utf8)
         ])
         let result = try await PassCLIService(cliPath: "/synthetic/pass-cli", runner: runner).fetchAllItems()

@@ -22,7 +22,7 @@ If Settings selects a bundled CLI, use its versioned resource path. Set `VERSION
 
 ```bash
 APP="/Applications/Quick Access for Pass.app"
-VERSION="2.7.0"
+VERSION="2.8.2"
 
 if [ "$(uname -m)" = "arm64" ]; then
 	PASS_CLI="$APP/Contents/Resources/ProtonPassCLI/$VERSION/pass-cli-arm64"

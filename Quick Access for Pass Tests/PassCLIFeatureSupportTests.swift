@@ -14,7 +14,8 @@ struct PassCLIFeatureSupportTests {
         ("2.5.0", [.untested, .untested]),
         ("2.5.1", [.supported, .supported]),
         ("2.7.0", [.supported, .supported, .supported]),
-        ("2.8.0", [.untested, .untested, .untested])
+        ("2.8.0", [.untested, .untested, .untested]),
+        ("2.8.2", [.supported, .supported, .supported])
     ])
     func statusFollowsVersionRules(raw: String, expected: [PassCLIFeatureStatus]) {
         let rows = PassCLICapabilities(rawVersionString: "Proton Pass CLI \(raw) (abc1234)").featureSupport
@@ -30,7 +31,7 @@ struct PassCLIFeatureSupportTests {
 
     @Test("summary agrees with the gates that enable each feature")
     func summaryMatchesFeatureGates() {
-        for raw in ["2.0.3", "2.2.2", "2.4.2", "2.5.0", "2.5.1", "2.6.0", "2.7.0", "3.0.0"] {
+        for raw in ["2.0.3", "2.2.2", "2.4.2", "2.5.0", "2.5.1", "2.6.0", "2.7.0", "2.8.2", "3.0.0"] {
             let capabilities = PassCLICapabilities(rawVersionString: raw)
             let status = Dictionary(uniqueKeysWithValues: capabilities.featureSupport.map { ($0.feature, $0.status) })
             let available: (PassCLIFeature) -> Bool = { status[$0]?.isAvailable ?? false }

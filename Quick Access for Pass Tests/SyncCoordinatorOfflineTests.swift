@@ -6,7 +6,7 @@ import Testing
 @Suite("SyncCoordinator offline lifecycle", .timeLimit(.minutes(1)))
 @MainActor
 struct SyncCoordinatorOfflineTests {
-    @Test("sync reuses complete list content without an item view", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0"])
+    @Test("sync reuses complete list content without an item view", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0", "2.8.2"])
     func syncReusesCompleteListPayloadForSelectedItem(cliVersion: String) async throws {
         let harness = try await makeHarness(selectedItemIDs: ["item"], cliVersion: cliVersion)
         let previousRefresh = try #require(harness.database.offlineItemSelection(itemId: "item")?.lastRefreshedAt)
@@ -96,7 +96,7 @@ struct SyncCoordinatorOfflineTests {
         #expect(await harness.runner.viewRequests().isEmpty)
     }
 
-    @Test("explicit Retry then matching coordinator sync adds zero item views", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0"])
+    @Test("explicit Retry then matching coordinator sync adds zero item views", arguments: ["2.1.4", "2.2.3", "2.3.3", "2.4.2", "2.5.1", "2.7.0", "2.8.2"])
     func matchingSyncAfterRetryAddsZeroViews(cliVersion: String) async throws {
         let harness = try await makeHarness(selectedItemIDs: ["item", "neighbor"], cliVersion: cliVersion)
         harness.coordinator.refreshNow()
@@ -153,7 +153,7 @@ struct SyncCoordinatorOfflineTests {
         #expect(await harness.runner.viewRequests().isEmpty)
     }
 
-    @Test("a future whole-vault item with a date field is cached", arguments: ["2.4.2", "2.7.0", "2.8.0"])
+    @Test("a future whole-vault item with a date field is cached", arguments: ["2.4.2", "2.7.0", "2.8.0", "2.8.2"])
     func futureVaultItemWithDateFieldIsCached(cliVersion: String) async throws {
         let harness = try await makeHarness(selectedItemIDs: ["item"], cliVersion: cliVersion)
         try await harness.service.selectWholeVault(true, vaultID: "vault")

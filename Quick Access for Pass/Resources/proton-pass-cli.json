@@ -102,6 +102,23 @@
           "outputName": "pass-cli-x86_64"
         }
       }
+    },
+    {
+      "version": "2.8.2",
+      "releaseURL": "https://github.com/protonpass/pass-cli/releases/tag/2.8.2",
+      "sourceURL": "https://github.com/protonpass/pass-cli/tree/2.8.2",
+      "assets": {
+        "macos-aarch64": {
+          "url": "https://github.com/protonpass/pass-cli/releases/download/2.8.2/pass-cli-macos-aarch64",
+          "sha256": "2b1d382eb991326ade5fe34ce636e3f039332f9f50b0f5c16263633f47bbcdc9",
+          "outputName": "pass-cli-arm64"
+        },
+        "macos-x86_64": {
+          "url": "https://github.com/protonpass/pass-cli/releases/download/2.8.2/pass-cli-macos-x86_64",
+          "sha256": "f269a7097bb7564f7b5fd00871a12a60791fba5af113d8e47c952531b544b5cc",
+          "outputName": "pass-cli-x86_64"
+        }
+      }
     }
   ]
 }

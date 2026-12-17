@@ -224,7 +224,7 @@ presentation context, never authority or secret-bearing payloads.
 Incremental ordinary sync obtains optional metadata-only capture authority before
 fetching full list content; absent/not-ready admission must not fail metadata sync
 or be acquired retroactively. Invocation-bound exact 2.1.4, 2.2.3, 2.3.3, 2.4.2,
-2.5.1 or 2.7.0 complete JSON is verified for bulk reuse. Other 2.5.0+ releases are
+2.5.1, 2.7.0 or 2.8.2 complete JSON is verified for bulk reuse. Other 2.5.0+ releases are
 unverified: reuse needs per-vault, per-item-type, per-sync agreement between the
 first needed copy's `item view` and its list body (one type never vouches for
 another), never a version comparison alone, and

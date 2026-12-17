@@ -106,13 +106,25 @@ Ordinary sync fetches full CLI items to derive search and AutoFill metadata. Opt
 
 The current writer transaction produces original metadata and share proofs. Publication rechecks captured selection, exclusions, durable request generations, and current metadata evidence. UI state never authorizes publication.
 
-Bulk reuse is **verified** for exact releases **2.1.4, 2.2.3, 2.3.3, 2.4.2, 2.5.1, and 2.7.0**. It requires invocation-bound executable and version evidence plus raw complete-JSON validation through `completeJSONV1`.
+Bulk reuse is **verified** for exact releases **2.1.4, 2.2.3, 2.3.3, 2.4.2, 2.5.1, 2.7.0, and 2.8.2**. It requires invocation-bound executable and version evidence plus raw complete-JSON validation through `completeJSONV1`.
 
 Other releases **2.5.0 or newer** are **unverified** (`unverifiedCompleteJSON`), so a new CLI release works without an app update. Their list bodies pass the same raw shape validation, but a version comparison alone never permits reuse. In each sync, the first selected copy of each item type that needs content in a vault is read with authoritative `item view` and compared with its list body (canonical encoding of every field the snapshot codec persists). Only on agreement do the remaining copies of that type in that vault reuse list bodies for that sync; one type never vouches for another, because types carry different secret fields. Disagreement, a failed view, or a missing body keeps that vault and type on sequential `item view` reads. The checked copy publishes the `item view` result, so the check adds no extra read. Evidence never outlives the sync. A release found to return well-formed but wrong list content can be excluded in `PassCLICapabilities.blockedContentReuseVersions`. This check cannot detect a release that alters `item view` and the list identically; ordinary copy would show the same values.
 
 Incomplete or ambiguous bodies and identity mismatches fall back to sequential `item view` reads for needed selected copies. Unselected bodies contribute to ordinary metadata derivation but are not encrypted or persisted as snapshots. The full fetched list remains in the owning sync's awaited frame.
 
 The contract uses published release evidence, not reproducible-build or exact source-to-binary attestation. For 2.4.2, checksum-matching binaries report embedded commit `ef5f645`, while the public tag resolves to `7ae51e5`. Exact source correspondence is unproven. The checksums establish release association only.
+
+### Pass CLI 2.8.2 contract validation
+
+The 2.8.2 allowlist entry uses the same published-release contract standard, not a source-to-binary attestation. Both checksum-matching macOS binaries are signed by Proton AG (team `2SB5Z68H26`) and report `Proton Pass CLI 2.8.2 (281af0b)`, while the public release tag resolves to [`45a4ae3b74195a9a478b9124ec1a39214a5bd898`](https://github.com/protonpass/pass-cli/commit/45a4ae3b74195a9a478b9124ec1a39214a5bd898). Exact source correspondence is unproven. No authenticated vault content was fetched for this validation.
+
+Published-source evidence, compared against 2.7.0 (covering 2.7.1, 2.8.0 and 2.8.1):
+
+- The [JSON list branch](https://github.com/protonpass/pass-cli/blob/2.8.2/pass-cli/src/commands/item/list.rs) still serializes full `ItemsList { items }` under `--show-secrets`, with the same agent-session and sensitive-content policy refusals. Only the non-secret `ItemSummary` and human output changed.
+- The [item envelope](https://github.com/protonpass/pass-cli/blob/2.8.2/pass/src/domain/models/item/mod.rs) adds two always-serialized keys: `last_use_time` (nullable civil date-time, from 2.7.1) and `pinned` (boolean, from 2.8.0). Shape validation ignores extra keys, so neither changes completeness. `last_use_time` is account-wide usage metadata, not a secret.
+- The item model crate moved from `proton-pass-types` 2.1.1 to [2.5.0](https://github.com/protonpass/proton-pass-common/tree/2.5.0/proton-pass-types). Serialized content shapes are unchanged. Updates now preserve unknown protobuf fields and move edited login URLs into `autofill_urls`. Decoding an unknown or missing content type now fails instead of yielding an empty note, so such items are omitted from the list like undecryptable items, as before.
+- [`list_items` pagination](https://github.com/protonpass/pass-cli/blob/2.8.2/pass/src/item/list.rs) is unchanged apart from the two new revision fields. The new in-memory cache switch defaults to enabled and does not change the per-process empty start.
+- The folder-list command and folder model are unchanged. Folder opening now resolves keys from the listed revisions. 2.8.1 fixes PAT sessions that could not open items inside folders.
 
 ### Pass CLI 2.7.0 contract validation
 
@@ -186,7 +198,7 @@ Both tags use the same fields; the root parent is explicitly null. The [2.5.0 it
 
 Defensive **app limits**, not claimed upstream restrictions, are 10,000 folders per vault, 64 levels (root folder level 1), 640,000 self-inclusive ancestry rows, and 8 MiB per folder-command output. Iterative validation checks count, depth and checked ancestry arithmetic before closure-row construction or writer admission. Folder commands add no unbounded vault fan-out. Failed, incomplete, over-budget or stale discovery is unavailable evidence: ordinary item synchronization still proceeds; it is not deletion authority for retained folder data or cached access.
 
-The checksum-matching bundled Apple Silicon 2.5.1 and 2.7.0 binaries advertise this command and flags in `folder list --help`; the 2.7.0 folder-list command and folder model are unchanged from 2.5.1. Validation used only public source, help and synthetic fixtures, never authenticated vault contents. As above, public release contracts and matching checksums do not establish exact source-to-binary attestation or prove complete remote enumeration. This metadata contract does not expand the exact-version full-secret reuse allowlist.
+The checksum-matching bundled Apple Silicon 2.5.1, 2.7.0 and 2.8.2 binaries advertise this command and flags in `folder list --help`; the 2.7.0 and 2.8.2 folder-list command and folder model are unchanged from 2.5.1. Validation used only public source, help and synthetic fixtures, never authenticated vault contents. As above, public release contracts and matching checksums do not establish exact source-to-binary attestation or prove complete remote enumeration. This metadata contract does not expand the exact-version full-secret reuse allowlist.
 
 ## Provenance
 
@@ -196,6 +208,8 @@ Current bundled Proton Pass CLI assets:
 
 | Version | Architecture | Upstream asset | SHA256 |
 | --- | --- | --- | --- |
+| 2.8.2 | Apple Silicon | `pass-cli-macos-aarch64` | `2b1d382eb991326ade5fe34ce636e3f039332f9f50b0f5c16263633f47bbcdc9` |
+| 2.8.2 | Intel | `pass-cli-macos-x86_64` | `f269a7097bb7564f7b5fd00871a12a60791fba5af113d8e47c952531b544b5cc` |
 | 2.7.0 | Apple Silicon | `pass-cli-macos-aarch64` | `f17222619b4c4c4112eccc3796edea4bc0e4a341dc8960f7bb4023782adcc4a1` |
 | 2.7.0 | Intel | `pass-cli-macos-x86_64` | `1829f7ecef108df5e14f92081cf4a4412c0fdc5be2034f9ee85d1e6745a62322` |
 | 2.5.1 | Apple Silicon | `pass-cli-macos-aarch64` | `2c5834dd21bef341db70c39eaa0a353d4b9e49a8a0d4e5579c02f62ed70db3d9` |
