@@ -61,6 +61,7 @@ final class StatusBarController: NSObject {
             _ = healthStore.runHealth
             _ = passCLIStatusStore.health
             _ = passCLIStatusStore.recommendedVersionWarning
+            _ = passCLIStatusStore.isSignedOutWhileIdle
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.updateIcon()
@@ -74,7 +75,8 @@ final class StatusBarController: NSObject {
             sshHealth: healthStore.sshHealth,
             runHealth: healthStore.runHealth,
             cliHealth: passCLIStatusStore.health,
-            cliRecommendedVersionWarning: passCLIStatusStore.recommendedVersionWarning != nil
+            cliRecommendedVersionWarning: passCLIStatusStore.recommendedVersionWarning != nil,
+            cliSignedOutWhileIdle: passCLIStatusStore.isSignedOutWhileIdle
         )
         guard status != currentStatus else { return }
         let oldStatus = currentStatus

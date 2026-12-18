@@ -58,6 +58,9 @@ final class PassCLIStatusStore {
     ]
     var latestBundledVersion: PassCLIVersion?
     var recommendedVersionWarning: PassCLIRecommendedVersionWarning?
+    /// True while Quick Access deliberately keeps Pass CLI signed out ("Signed in only while in use").
+    /// Presentation only: never authorization.
+    var isSignedOutWhileIdle = false
 
     init() {}
 

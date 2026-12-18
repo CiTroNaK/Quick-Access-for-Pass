@@ -28,7 +28,13 @@ extension AppDelegate {
                 self?.syncIssueDidChange(presentation)
             },
             onAuthenticationRequired: { [weak self] health in
+                // A sync that finds the CLI signed out on purpose is demand: let saved-token
+                // recovery run through the ordinary path.
+                self?.passCLIIdleSignOutCoordinator?.endIdleSignOutForSync()
                 await self?.healthCoordinator?.reportAuthenticationFailure(health: health)
+            },
+            onSyncSucceeded: { [weak self] in
+                self?.passCLIIdleSignOutCoordinator?.noteActivity()
             }
         )
         syncCoordinator?.start()
@@ -59,7 +65,8 @@ extension AppDelegate {
                 sshChecker: LiveSSHProbeChecker(),
                 runCoordinator: runCoordinator,
                 sshCoordinator: sshCoordinator,
-                passCLITransitionHandler: passCLIPATAutoLoginCoordinator ?? passCLILoginNotifier
+                passCLITransitionHandler: passCLIIdleSignOutCoordinator
+                    ?? passCLIPATAutoLoginCoordinator ?? passCLILoginNotifier
             )
         }
     }
@@ -163,6 +170,51 @@ extension AppDelegate {
             },
             autoLoginStartedHandler: { [weak self] in
                 self?.showPATAutoLoginSyncProgress()
+            }
+        )
+
+        if let autoLogin = passCLIPATAutoLoginCoordinator {
+            passCLIIdleSignOutCoordinator = makeIdleSignOutCoordinator(
+                cliService: cliService,
+                credentialStore: patCredentialStore,
+                autoLogin: autoLogin
+            )
+        }
+    }
+
+    /// Optional "Signed in only while in use": plain CLI logout between uses, saved-token sign-in on demand.
+    /// Never purges offline data and never revokes transient secret access.
+    private func makeIdleSignOutCoordinator(
+        cliService: PassCLIService,
+        credentialStore: any PassCLIPATCredentialStoring,
+        autoLogin: PassCLIPATAutoLoginCoordinator
+    ) -> PassCLIIdleSignOutCoordinator {
+        let defaults = UserDefaults.standard
+        let dependencies = PassCLIIdleSignOutCoordinator.Dependencies(
+            isEnabled: { defaults.bool(forKey: DefaultsKey.passCLIIdleSignOutEnabled) },
+            hasSavedToken: { try await credentialStore.hasToken() },
+            currentHealth: { [weak self] in self?.passCLIStatusStore.health ?? .notInstalled },
+            isPersonalAccessTokenSession: { [weak self] in
+                self?.passCLIStatusStore.identity?.isPersonalAccessTokenSession == true
+            },
+            isSyncInProgress: { [weak self] in self?.viewModel?.isLoading ?? false },
+            isProxyEnabled: {
+                defaults.bool(forKey: DefaultsKey.sshProxyEnabled)
+                    || defaults.bool(forKey: DefaultsKey.runProxyEnabled)
+            },
+            logout: { try await cliService.logout() },
+            refreshHealth: { [weak self] in _ = await self?.healthCoordinator?.refreshPassCLI() },
+            reportAuthenticationRequired: { [weak self] in
+                await self?.healthCoordinator?.reportAuthenticationFailure(health: .notLoggedIn)
+            },
+            waitForAutomaticLogin: { [weak autoLogin] in await autoLogin?.waitForCurrentAttempt() }
+        )
+        return PassCLIIdleSignOutCoordinator(
+            gate: passCLISessionMutationGate,
+            inner: autoLogin,
+            dependencies: dependencies,
+            onStateChange: { [weak self] signedOut in
+                self?.passCLIStatusStore.isSignedOutWhileIdle = signedOut
             }
         )
     }

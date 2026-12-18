@@ -80,6 +80,10 @@ Local session cleanup can affect other clients sharing the configuration. It doe
 
 Proton Pass controls PAT expiry. Quick Access cannot read that expiry or extend the session. An expired or revoked token needs replacement or explicit browser login.
 
+### Signed in only while in use
+
+With a saved PAT, **Settings → Pass CLI → Signed in only while in use** logs the CLI out after 30 seconds without use and signs back in with the token when a sync or a live copy needs it. Items selected for Offline Mode keep working while signed out, so selecting whole vaults avoids a sign-in delay on copy. A longer **Refresh every** interval keeps the CLI signed out for longer. The status row shows **Signed out until needed**, and the menu-bar icon does not report it as a warning. The setting is unavailable while the SSH Agent or Run proxy is on, and it never signs out a browser session. See [SECURITY.md](../SECURITY.md#signed-in-only-while-in-use) for limits.
+
 ## Browser-only session repair
 
 Without a saved PAT, background checks never silently reset the session. For **Error decrypting local session**, Settings and the menu offer **Reset CLI Session and Log In…**. Panel and notification login actions use the same confirmation flow.

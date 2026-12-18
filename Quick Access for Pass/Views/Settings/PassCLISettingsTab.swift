@@ -9,6 +9,9 @@ struct PassCLISettingsTab: View {
     @Environment(\.passCLIPATSettingsModel) private var patSettingsModel
     @State private var patInput = ""
     @State private var isReplacingPAT = false
+    @AppStorage(DefaultsKey.passCLIIdleSignOutEnabled) private var idleSignOutEnabled = false
+    @AppStorage(DefaultsKey.sshProxyEnabled) private var sshProxyEnabled = false
+    @AppStorage(DefaultsKey.runProxyEnabled) private var runProxyEnabled = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,7 +64,7 @@ struct PassCLISettingsTab: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                if statusStore.health.requiresAuthenticationRecovery {
+                if statusStore.health.requiresAuthenticationRecovery, !statusStore.isSignedOutWhileIdle {
                     SettingsLayout.settingsRow {
                         Button(statusStore.health.loginActionTitle) {
                             NotificationCenter.default.post(name: .passCLILoginRequested, object: nil)
@@ -73,6 +76,11 @@ struct PassCLISettingsTab: View {
                 }
                 SettingsLayout.settingsRow(label: "Personal access token") {
                     personalAccessTokenControls
+                }
+                if patSettingsModel?.hasSavedToken == true {
+                    SettingsLayout.settingsRow(label: "Signed in only while in use") {
+                        idleSignOutControls
+                    }
                 }
                 SettingsLayout.settingsRow(label: "Version") {
                     Text(statusStore.version ?? "—")
@@ -144,7 +152,11 @@ struct PassCLISettingsTab: View {
                     .foregroundStyle(.red)
                 }
             }
-            PassCLIStatusRow(health: statusStore.health, identity: statusStore.identity)
+            PassCLIStatusRow(
+                health: statusStore.health,
+                identity: statusStore.identity,
+                isSignedOutWhileIdle: statusStore.isSignedOutWhileIdle
+            )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task {
@@ -210,6 +222,34 @@ private extension PassCLISettingsTab {
             )
         case .unresolved:
             String(localized: "Install Proton Pass CLI or leave the path empty to use the bundled fallback in signed releases.")
+        }
+    }
+
+    @ViewBuilder
+    var idleSignOutControls: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Toggle("Keep Pass CLI signed in only while in use", isOn: $idleSignOutEnabled)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .disabled(sshProxyEnabled || runProxyEnabled)
+                .accessibilityLabel(Text("Keep Pass CLI signed in only while in use"))
+                .onChange(of: idleSignOutEnabled) {
+                    NotificationCenter.default.post(name: .passCLIIdleSignOutSettingChanged, object: nil)
+                }
+            if sshProxyEnabled || runProxyEnabled {
+                PATSettingsMessage(String(
+                    localized: "Unavailable while the SSH Agent or Run proxy is on, because they need Pass CLI signed in."
+                ))
+            } else {
+                PATSettingsMessage(String(
+                    localized: """
+                    Keeps Pass CLI signed out except while Quick Access syncs or fetches a secret, so other \
+                    apps on this Mac can't reach your vault through it in between. Signs back in with your saved \
+                    token when needed, and out again after 30 seconds. Offline items work without signing in. \
+                    Has no effect while you're signed in through the browser.
+                    """
+                ))
+            }
         }
     }
 

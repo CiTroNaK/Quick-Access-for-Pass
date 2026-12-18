@@ -14,6 +14,7 @@ final class SyncCoordinator {
     private weak var viewModel: QuickAccessViewModel?
     private let onSyncIssueChanged: @MainActor @Sendable (QuickAccessSyncIssuePresentation?) -> Void
     private let onAuthenticationRequired: (@MainActor @Sendable (PassCLIHealth) async -> Void)?
+    private let onSyncSucceeded: @MainActor @Sendable () -> Void
     private let defaults: UserDefaults
 
     private var syncTask: Task<Void, Never>?
@@ -33,6 +34,7 @@ final class SyncCoordinator {
         onResetInitiated: @escaping @MainActor @Sendable () -> Void = {},
         onSyncIssueChanged: @escaping @MainActor @Sendable (QuickAccessSyncIssuePresentation?) -> Void = { _ in },
         onAuthenticationRequired: (@MainActor @Sendable (PassCLIHealth) async -> Void)? = nil,
+        onSyncSucceeded: @escaping @MainActor @Sendable () -> Void = {},
         defaults: UserDefaults = .standard
     ) {
         self.defaults = defaults
@@ -45,6 +47,7 @@ final class SyncCoordinator {
         self.viewModel = viewModel
         self.onSyncIssueChanged = onSyncIssueChanged
         self.onAuthenticationRequired = onAuthenticationRequired
+        self.onSyncSucceeded = onSyncSucceeded
     }
 
     // MARK: - Public
@@ -258,6 +261,7 @@ final class SyncCoordinator {
         }
         guard operation.isCurrent, !Task.isCancelled else { return }
         viewModel.performSearch(query: viewModel.searchQuery)
+        onSyncSucceeded()
     }
 
     private func clampedSyncInterval() -> TimeInterval {
