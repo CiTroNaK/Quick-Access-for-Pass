@@ -62,6 +62,14 @@ A busy request does not change credentials or sessions, revoke delivery, or purg
 
 Only explicit successful logout applies the existing offline-data purge policy. Session repair does not purge snapshots.
 
+### Signed in only while in use
+
+A signed-in Pass CLI session is usable by any process running as the same macOS user. The optional **Signed in only while in use** setting in **Settings → Pass CLI** narrows that window for saved-token sessions. After 30 seconds without a sync or live CLI read, Quick Access runs plain `pass-cli logout`. A later sync, or a live read without a usable offline copy, publishes logged-out health so ordinary saved-token recovery signs in again; a live read retries once.
+
+The setting acts only on a healthy personal access token session with a confirmed saved token, never on a browser session, and never while the SSH Agent or Run proxy is enabled. It takes the shared `logout` lease and skips the round when the gate is busy. It does not purge offline snapshots, remove the saved token, or revoke transient secret access, so a value already copied stays on the clipboard until its normal timer. While the CLI is deliberately signed out, health ticks do not start saved-token login or post login prompts. Quitting the app attempts the same sign-out within five seconds.
+
+This reduces exposure; it does not remove it. The CLI is signed in during each sync and for the idle period after it. Offline copies, the saved token, and the database stay protected by their existing Keychain policies.
+
 ## Run Proxy authorization boundary
 
 Run authorization defaults to the complete ordered argument vector received from `qa-run`. Exact scope includes the executable string, flags, values, empty arguments, and argument boundaries. A changed value, order, or grouping does not match that decision.

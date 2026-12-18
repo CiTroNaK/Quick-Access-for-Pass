@@ -84,6 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @ObservationIgnored var passCLIPATCredentialStore: KeychainPassCLIPATCredentialStore?
     @ObservationIgnored var passCLIPATLoginService: PassCLIPATLoginService?
     @ObservationIgnored var passCLIPATAutoLoginCoordinator: PassCLIPATAutoLoginCoordinator?
+    @ObservationIgnored var passCLIIdleSignOutCoordinator: PassCLIIdleSignOutCoordinator?
+    @ObservationIgnored var passCLIIdleSignOutObserver: Any?
     var passCLIPATSettingsModel: PassCLIPATSettingsModel?
     @ObservationIgnored var passCLILoginObserver: Any?
 
@@ -266,6 +268,9 @@ private extension AppDelegate {
             stopBroker: { [weak self] in
                 await self?.autoFillBroker?.stop()
             },
+            signOutIdleCLI: { [weak self] in
+                await self?.passCLIIdleSignOutCoordinator?.signOutForTermination()
+            },
             reply: {
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
@@ -325,7 +330,15 @@ private extension AppDelegate {
         try? await offlineModeService.initialize()
         try Task.checkCancellation()
         offlineSecretResolver = OfflineSecretResolver(
-            cliService: cliService,
+            live: IdleSignOutAwareLiveSecrets(
+                base: cliService,
+                resumeForDemand: { [weak self] in
+                    await self?.passCLIIdleSignOutCoordinator?.resumeForDemand() ?? false
+                },
+                noteActivity: { [weak self] in
+                    await self?.passCLIIdleSignOutCoordinator?.noteActivity()
+                }
+            ),
             repository: offlineSnapshotRepository,
             codec: offlineSnapshotCodec,
             readiness: offlineModeService
@@ -523,6 +536,14 @@ private extension AppDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.requestPassCLILogin()
+            }
+        }
+
+        passCLIIdleSignOutObserver = NotificationCenter.default.addObserver(
+            forName: .passCLIIdleSignOutSettingChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.passCLIIdleSignOutCoordinator?.settingDidChange()
             }
         }
 
