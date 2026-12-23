@@ -308,8 +308,28 @@ struct RequesterHeaderModelCoreTests {
                                      coreRoutingHints: [hint]))
     }
 
-    private func model(_ fixture: RequesterHeaderFixture, settings: HerdrCoreSettings? = nil) -> RequesterHeaderModel {
-        let client = coreClient()
+    /// An arbitrary identified app (not Herdr Core) running inside a Core terminal.
+    private func hostedClient(bundleID: String) -> SSHClientInfo {
+        let core = "/fixture/Herdr Core.app"
+        let app = "/fixture/Hosted.app"
+        func node(_ pid: Int32, _ path: String, parent: Int32) -> RequesterProcessSnapshot.ProcessNode {
+            .init(pid: pid, parentPID: parent, startTimeMicroseconds: UInt64(pid), executablePath: path, canonicalExecutablePath: path)
+        }
+        let nodes = [node(200, "/usr/bin/ssh", parent: 201), node(201, "/bin/zsh", parent: 202),
+                     node(202, app + "/Contents/MacOS/hosted", parent: 203), node(203, "/bin/zsh", parent: 204),
+                     node(204, core + "/Contents/MacOS/herdr-core", parent: 1)]
+        let hint = HerdrCoreRoutingHint(terminalID: "t5", socketPath: "/fixture/core.sock", originatingPID: 202,
+                                        originatingStartTimeMicroseconds: 202)
+        return SSHClientInfo(name: "Hosted", bundleIdentifier: bundleID, bundleURL: URL(fileURLWithPath: app),
+            command: "ssh fixture.example", triggerCommand: "ssh fixture.example", showCommand: false, batchMode: false,
+            requesterSnapshot: .init(requester: nodes[0], ancestors: Array(nodes.dropFirst()), routingHints: [],
+                                     coreRoutingHints: [hint]),
+            hostingCoreBundleURL: URL(fileURLWithPath: core))
+    }
+
+    private func model(_ fixture: RequesterHeaderFixture, settings: HerdrCoreSettings? = nil,
+                       client: SSHClientInfo? = nil) -> RequesterHeaderModel {
+        let client = client ?? coreClient()
         return RequesterHeaderModel(clientInfo: client, snapshot: client.requesterSnapshot, store: fixture.store,
                                     detailsProvider: fixture.detailsProvider, coreDetailsProvider: fixture.coreDetailsProvider,
                                     coreSettings: settings)
@@ -336,6 +356,39 @@ struct RequesterHeaderModelCoreTests {
         #expect(await fixture.coreProvider.calls == 1)
         #expect(await fixture.provider.calls == 0)
         model.cancel()
+    }
+
+    @Test(arguments: ["org.example.some-cli", "org.example.some-editor"])
+    func hostedAppShowsCoreDetailsWithoutIconOverride(bundleID: String) async throws {
+        let fixture = try RequesterHeaderFixture(); defer { fixture.cleanUp() }
+        let model = model(fixture, client: hostedClient(bundleID: bundleID))
+        #expect(model.detailsEligible)
+        await load(model, fixture, result: .init(herdrAppURL: Self.app, details: Self.details))
+        #expect(model.presentation.details == Self.details)
+        #expect(model.presentation.iconOverride == nil)
+        #expect(model.overrideIconImage == nil)
+        #expect(model.presentation.name == "Hosted")
+        #expect(model.presentation.bundleURL == URL(fileURLWithPath: "/fixture/Hosted.app"))
+        #expect(await fixture.coreProvider.calls == 1)
+        model.cancel()
+    }
+
+    @Test func hostedAppFollowsCoreSettings() async throws {
+        let fixture = try RequesterHeaderFixture(); defer { fixture.cleanUp() }
+        let settings = HerdrCoreSettings(defaults: fixture.defaults)
+        settings.showsDetails = false
+        let hidden = model(fixture, settings: settings, client: hostedClient(bundleID: "org.example.some-editor"))
+        await hidden.loadDetails()
+        #expect(await fixture.coreProvider.calls == 0)
+        #expect(hidden.presentation.details == nil)
+        #expect(hidden.presentation.iconOverride == nil)
+        hidden.cancel()
+        settings.isEnabled = false
+        let disabled = model(fixture, settings: settings, client: hostedClient(bundleID: "org.example.some-editor"))
+        #expect(!disabled.detailsEligible)
+        await disabled.loadDetails()
+        #expect(await fixture.coreProvider.calls == 0)
+        disabled.cancel()
     }
 
     @Test func coreWithoutHerdrAppUsesTerminalSymbol() async throws {

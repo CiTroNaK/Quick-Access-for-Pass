@@ -27,6 +27,7 @@ struct SSHShowCommandAppsView: View {
                 HStack(spacing: 6) {
                     appIcon(for: bundleID)
                         .resizable()
+                        .scaledToFit()
                         .frame(width: 16, height: 16)
                     Text(appName(for: bundleID))
                         .font(.callout)
@@ -80,6 +81,9 @@ struct SSHShowCommandAppsView: View {
     private func appIcon(for bundleID: String) -> Image {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             return Image(systemName: "app")
+        }
+        guard AppIconDeclaration.declaresIcon(bundleURL: url) else {
+            return Image(systemName: AppIconDeclaration.fallbackSymbolName)
         }
         return Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
     }

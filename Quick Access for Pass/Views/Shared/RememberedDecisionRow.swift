@@ -36,6 +36,7 @@ struct RememberedDecisionRow: View {
         HStack(spacing: 6) {
             (cachedIcon ?? Image(systemName: "questionmark.app"))
                 .resizable()
+                .scaledToFit()
                 .frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(config.primaryText)
@@ -67,6 +68,9 @@ struct RememberedDecisionRow: View {
 
     private static func loadIcon(forBundleID bundleID: String) async -> Image {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            guard AppIconDeclaration.declaresIcon(bundleURL: url) else {
+                return Image(systemName: AppIconDeclaration.fallbackSymbolName)
+            }
             return Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
         }
         return Image(systemName: "questionmark.app")

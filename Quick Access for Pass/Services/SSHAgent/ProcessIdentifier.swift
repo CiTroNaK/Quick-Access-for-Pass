@@ -21,6 +21,9 @@ nonisolated struct SSHClientInfo: Sendable {
     let batchMode: Bool
     /// Bounded display-only context, separate from connection/authorization identity.
     var requesterSnapshot: RequesterProcessSnapshot?
+    /// Display-only: the Herdr Core app bundle found above an identified app that is not Herdr Core itself.
+    /// Never used for authorization, remembered decisions or cache keys; the provider still verifies everything.
+    var hostingCoreBundleURL: URL?
 
     static let unknown = SSHClientInfo(
         name: "Unknown application",
@@ -124,19 +127,24 @@ nonisolated extension ProcessIdentifier {
         let command = getCommandLine(pid: pid)
         let triggerCommand = makeTriggerCommand(pid: pid, command: command)
 
-        if let info = identifySingle(pid: pid) {
-            return withCommand(info, command: command, triggerCommand: triggerCommand)
-        }
-
+        // One 10-hop walk: the first identified app is the requester. A Herdr Core bundle above a different app is
+        // recorded only as display-only hosting context, never as identity.
+        let coreID = HerdrCoreTerminalResolver.coreBundleIdentifier
+        var info = identifySingle(pid: pid)
         var currentPID = pid
-        for _ in 0..<10 {
+        for _ in 0..<10 where info == nil || (info?.bundleIdentifier != coreID && info?.hostingCoreBundleURL == nil) {
             let parentPID = getParentPID(currentPID)
             guard parentPID > 1, parentPID != currentPID else { break }
             currentPID = parentPID
-
-            if let info = identifySingle(pid: currentPID) {
-                return withCommand(info, command: command, triggerCommand: triggerCommand)
+            let ancestor = identifySingle(pid: currentPID)
+            if info == nil {
+                info = ancestor
+            } else if let ancestor, ancestor.bundleIdentifier == coreID {
+                info?.hostingCoreBundleURL = ancestor.bundleURL
             }
+        }
+        if let info {
+            return withCommand(info, command: command, triggerCommand: triggerCommand)
         }
 
         let execName = executableName(for: pid) ?? "Unknown application"
@@ -196,7 +204,8 @@ nonisolated extension ProcessIdentifier {
             command: command,
             triggerCommand: triggerCommand,
             showCommand: shouldShow,
-            batchMode: isBatchMode
+            batchMode: isBatchMode,
+            hostingCoreBundleURL: info.hostingCoreBundleURL
         )
     }
 

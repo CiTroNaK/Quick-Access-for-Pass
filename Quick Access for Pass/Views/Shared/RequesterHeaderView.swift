@@ -23,18 +23,26 @@ struct RequesterHeaderView: View {
             ?? NSImage(named: NSImage.applicationIconName)!
     }
 
+    private func symbolIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .foregroundStyle(.secondary)
+    }
+
     @ViewBuilder private var icon: some View {
         switch presentation.iconOverride {
         case .symbol(let name):
-            Image(systemName: name)
-                .resizable()
-                .scaledToFit()
-                .foregroundStyle(.secondary)
+            symbolIcon(name)
         case .bundle:
             // Resolved once by the model when published, not on every render.
             Image(nsImage: model?.overrideIconImage ?? appIcon).resizable()
         case nil:
-            Image(nsImage: appIcon).resizable()
+            if let url = presentation.bundleURL, !AppIconDeclaration.declaresIcon(bundleURL: url) {
+                symbolIcon(AppIconDeclaration.fallbackSymbolName)
+            } else {
+                Image(nsImage: appIcon).resizable()
+            }
         }
     }
 

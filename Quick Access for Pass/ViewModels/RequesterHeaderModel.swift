@@ -114,7 +114,8 @@ import Observation
     }
 
     private func loadCoreDetails(_ match: HerdrCoreTerminalMatch) async {
-        guard !cancelled, !Task.isCancelled, !attempted, isCoreEnabled else { return }
+        // A hosted app never takes Herdr's icon, so with details off its lookup would have nothing to show.
+        guard !cancelled, !Task.isCancelled, !attempted, isCoreEnabled, !match.isHostedClient || showsCoreDetails else { return }
         attempted = true
         let currentGeneration = generation
         let provider = coreDetailsProvider
@@ -129,6 +130,11 @@ import Observation
         guard !cancelled, generation == currentGeneration else { return }
         coreOperation = nil
         guard !Task.isCancelled, !task.isCancelled, let lookup else { return }
+        // A hosted app keeps its own icon so the prompt never appears to come from Herdr.
+        guard !match.isHostedClient else {
+            if showsCoreDetails { presentation = presentation.replacing(details: lookup.details) }
+            return
+        }
         let icon: RequesterIcon = lookup.herdrAppURL.map { .bundle($0) } ?? .symbol("terminal")
         if case .bundle(let url) = icon { overrideIconImage = NSWorkspace.shared.icon(forFile: url.path) }
         presentation = presentation.replacing(iconOverride: icon).replacing(details: showsCoreDetails ? lookup.details : nil)
