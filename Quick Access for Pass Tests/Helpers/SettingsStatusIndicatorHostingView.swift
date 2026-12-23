@@ -16,7 +16,6 @@ struct SettingsStatusIndicatorHostingView: View {
                         selectedTab: fixture.selectedTab,
                         isSettingsWindowVisible: fixture.coordinator.isSettingsWindowVisible,
                         sshProxyEnabled: .constant(true),
-                        sshUpstreamSocketPath: .constant(""),
                         runProxyEnabled: .constant(true)
                     )
                     Tab("Synthetic other tab", systemImage: "circle", value: SettingsTab.about) {

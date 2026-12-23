@@ -263,6 +263,12 @@ struct DatabaseManagerAutoFillMigrationTests {
                 table.column("appTeamID", .text)
                 table.primaryKey(["appIdentifier", "subcommand", "profileSlug"])
             }
+            try db.create(table: "runProfileEnvMappings") { table in
+                table.autoIncrementedPrimaryKey("id")
+                table.column("profileId", .integer).notNull()
+                table.column("envVariable", .text).notNull()
+                table.column("secretReference", .text).notNull()
+            }
             try db.create(table: "legacyMarker") { $0.column("value", .text).notNull() }
             try db.execute(sql: "INSERT INTO legacyMarker (value) VALUES ('preserved')")
             try db.execute(

@@ -15,6 +15,16 @@ typealias ProxyErrorHandler = @MainActor (String) -> Void
 final class SSHProxyCoordinator {
     private let cliService: PassCLIService
     private let databaseManager: DatabaseManager
+    /// Reads SSH key items for signing: an authorized usable Offline Mode copy first, else Pass CLI.
+    private let secretResolver: any SecretItemResolving
+    /// Reads only authorized usable Offline Mode copies; never contacts Pass CLI.
+    private let cachedResolver: any CachedSecretItemResolving
+    /// Memory-only private keys of the built-in agent.
+    let keyCache: SSHAgentKeyCache
+    /// The app-wide revocation epoch; bumping it makes every cached key unusable at once.
+    let revocationEpoch: RevocationEpoch
+    /// The agent socket clients reach through `SSH_AUTH_SOCK`.
+    let listenPath: String
     private let onError: ProxyErrorHandler
     let healthStore: ProxyHealthStore
     private let keychainService: any BiometricAuthorizing
@@ -32,12 +42,10 @@ final class SSHProxyCoordinator {
     var clearPendingLockContext: @MainActor @Sendable (UUID) -> Void = { _ in }
 
     private(set) var proxy: SSHAgentProxy?
-    private(set) var daemonManager: SSHAgentDaemonManager?
     var authWindowController: SSHAuthWindowController?
     private var batchModeNotifier: SSHBatchModeNotifier?
     var lastEnabled = false
     private var lastVaultFilter: Set<String> = []
-    var lastCliPath: String?
 
     var autoHeal = AutoHealStateMachine()
     var guardState = ProxyGuardState()
@@ -45,6 +53,11 @@ final class SSHProxyCoordinator {
     init(
         cliService: PassCLIService,
         databaseManager: DatabaseManager,
+        secretResolver: (any SecretItemResolving)? = nil,
+        cachedResolver: (any CachedSecretItemResolving)? = nil,
+        keyCache: SSHAgentKeyCache? = nil,
+        revocationEpoch: RevocationEpoch,
+        listenPath: String? = nil,
         onError: @escaping ProxyErrorHandler,
         healthStore: ProxyHealthStore,
         keychainService: any BiometricAuthorizing,
@@ -59,6 +72,11 @@ final class SSHProxyCoordinator {
     ) {
         self.cliService = cliService
         self.databaseManager = databaseManager
+        self.secretResolver = secretResolver ?? LiveSecretItemResolver(cliService: cliService)
+        self.cachedResolver = cachedResolver ?? NoCachedSecretItemResolver()
+        self.keyCache = keyCache ?? SSHAgentKeyCache(epoch: revocationEpoch)
+        self.revocationEpoch = revocationEpoch
+        self.listenPath = listenPath ?? NSString(string: SSHAgentConstants.defaultProxySocketPath).expandingTildeInPath
         self.onError = onError
         self.healthStore = healthStore
         self.keychainService = keychainService
@@ -93,10 +111,7 @@ final class SSHProxyCoordinator {
         authWindowController?.batchModeNotifier = notifier
         batchModeNotifier = notifier
 
-        // Snapshot current state so reconcile detects the initial "change"
-        lastEnabled = false
-        lastVaultFilter = []
-        lastCliPath = nil
+        resetReconcileSnapshot()
 
         // Start if already enabled
         Task {
@@ -104,27 +119,32 @@ final class SSHProxyCoordinator {
         }
     }
 
+    /// Snapshot so the first `reconcile` starts an enabled agent, while a saved vault filter counts
+    /// as already applied and does not revoke cached keys at launch.
+    func resetReconcileSnapshot() {
+        lastEnabled = false
+        lastVaultFilter = Set(currentVaultFilter())
+    }
+
     func reconcile() async {
         let enabled = defaults.bool(forKey: DefaultsKey.sshProxyEnabled)
         let vaultFilterJSON = defaults.string(forKey: DefaultsKey.sshVaultFilter) ?? "[]"
         let vaultFilter = Set((try? JSONDecoder().decode([String].self, from: Data(vaultFilterJSON.utf8))) ?? [])
-        let cliPath = cliService.cliPath
 
         let enabledChanged = enabled != lastEnabled
         let vaultFilterChanged = vaultFilter != lastVaultFilter
-        let cliPathChanged = cliPath != lastCliPath
 
-        guard enabledChanged || vaultFilterChanged || cliPathChanged else { return }
+        guard enabledChanged || vaultFilterChanged else { return }
 
         lastEnabled = enabled
         lastVaultFilter = vaultFilter
-        lastCliPath = cliPath
+
+        // Keys cached under the old filter may now be out of scope.
+        if vaultFilterChanged { await revokeCachedKeys() }
 
         if enabled {
-            // Stop the running daemon when its dependencies (vault filter or
-            // cliPath) change. The daemon child process was spawned with the
-            // old values; startProxy() will respawn with the fresh ones.
-            if (vaultFilterChanged || cliPathChanged) && proxy != nil {
+            // The agent captures the vault filter when it starts.
+            if vaultFilterChanged && proxy != nil {
                 await stopProxy()
             }
             await startProxy()
@@ -140,10 +160,7 @@ final class SSHProxyCoordinator {
             await proxy.stop()
             self.proxy = nil
         }
-        if let daemonManager {
-            await daemonManager.stopDaemon()
-            self.daemonManager = nil
-        }
+        await revokeCachedKeys()
         SSHKeyNameCache.shared.clear()
         autoHeal = AutoHealStateMachine()
     }
@@ -154,72 +171,92 @@ final class SSHProxyCoordinator {
     /// run before exit(). The OS closes file descriptors on process termination.
     func shutdown() {
         authWindowController?.cancelAll()
-        let listenPath = NSString(string: SSHAgentConstants.defaultProxySocketPath).expandingTildeInPath
         unlink(listenPath)
         proxy = nil
-        daemonManager = nil
+        wipeKeyCache()
         SSHKeyNameCache.shared.clear()
+    }
+
+    /// Schedules removing every cached key. Callers revoke the epoch first, which already makes
+    /// the keys unusable; this only releases them.
+    @discardableResult
+    func wipeKeyCache() -> Task<Void, Never> {
+        Task { [keyCache] in await keyCache.removeAll() }
+    }
+
+    /// Makes every cached key unusable at once, then removes them.
+    func revokeCachedKeys() async {
+        revocationEpoch.revoke()
+        await keyCache.removeAll()
+    }
+
+    /// Evicts cached keys whose item a sync changed or deleted, or that the vault filter excludes.
+    /// A failed read keeps every key: the epoch and per-use checks still apply.
+    func pruneKeyCache() async {
+        let listings: [SSHKeyListing]
+        do {
+            listings = try databaseManager.sshKeyListings(vaultNames: Set(currentVaultFilter()))
+        } catch {
+            AppLogger.sshProxy.error("ssh key cache prune skipped: listing read failed")
+            return
+        }
+        await keyCache.prune(keeping: listings)
+    }
+
+    /// Evicts every key read from an Offline Mode copy, after a copy was removed or purged.
+    func removeOfflineKeys() async {
+        await keyCache.removeOfflineEntries()
+    }
+
+    /// Answers one agent request. Auto-lock is observed lazily, so a sign request reads the lock
+    /// state first: an expired inactivity window then revokes keys cached before the lock. This
+    /// does not deny the request by itself; authorization already decided that.
+    /// Only the lock read hops to the main actor; the response itself runs on the caller's executor.
+    nonisolated func respond(to message: SSHAgentMessage, with responder: SSHAgentResponder) async -> SSHAgentMessage {
+        if message.type == .signRequest { await observeLockState() }
+        return await responder.respond(to: message)
+    }
+
+    private func observeLockState() {
+        _ = isAppLocked()
     }
 
     // MARK: - Private
 
-    // sequential setup with multiple error paths
+    /// Starts the built-in agent on the Quick Access socket. It lists SSH key items from synced
+    /// metadata and signs with keys read per request, so it needs neither Pass CLI's daemon nor
+    /// connectivity when an authorized Offline Mode copy of the key exists.
     func startProxy() async {
         guard proxy == nil else { return }
         guard let authWindowController else { return }
 
-        let cliPath = cliService.cliPath
-        let upstreamOverride = defaults.string(forKey: DefaultsKey.sshUpstreamSocketPath)
-        let upstreamPath: String
-        if let override = upstreamOverride, !override.isEmpty {
-            upstreamPath = NSString(string: override).expandingTildeInPath
-        } else {
-            upstreamPath = NSString(string: SSHAgentConstants.defaultUpstreamSocketPath).expandingTildeInPath
-        }
-        let listenPath = NSString(string: SSHAgentConstants.defaultProxySocketPath).expandingTildeInPath
-
-        // Start Pass CLI daemon
-        let daemon = SSHAgentDaemonManager(cliPath: cliPath, socketPath: upstreamPath)
-        daemonManager = daemon
-
-        do {
-            try await daemon.startDaemon(vaultNames: currentVaultFilter())
-        } catch let error as CLIError where error.isAuthError {
-            onError(cliService.cliSelection.sshLoginRequiredMessage)
-            await resetStartupState()
-            return
-        } catch {
-            onError(String(localized: "Failed to start SSH agent: \(error.localizedDescription)"))
-            await resetStartupState()
-            return
-        }
-
-        // Wait for upstream socket to appear (daemon takes a moment to create it)
-        let waitedOk = await waitForSocket(path: upstreamPath, timeout: 5)
-        if !waitedOk {
-            onError(String(localized: "SSH agent daemon started but socket not found at \(upstreamPath)"))
-            await resetStartupState()
-            return
-        }
-
-        // Start proxy
+        let passCLIStatusStore = passCLIStatusStore
+        let keys = LiveSSHAgentKeyProvider(
+            databaseManager: databaseManager,
+            resolver: secretResolver,
+            cachedResolver: cachedResolver,
+            cache: keyCache,
+            epoch: revocationEpoch,
+            vaultNames: Set(currentVaultFilter()),
+            // Read live at each use, so a recovered Pass CLI is used again at once.
+            isPassCLIAvailable: { @MainActor in passCLIStatusStore.health == .ok }
+        )
+        let responder = SSHAgentResponder(keys: keys)
         let authController = authWindowController
-        let generation = guardState.beginGeneration()
         let newProxy = SSHAgentProxy(
             listenPath: listenPath,
-            upstreamPath: upstreamPath,
+            responder: { [weak self] message in
+                guard let self else { return SSHAgentMessage(type: .failure, payload: Data()) }
+                return await self.respond(to: message, with: responder)
+            },
             authorizationHandler: { [weak self] keyBlob, connection in
                 guard let self else { return .deny }
                 return await self.authorizeProxyRequest(
                     keyBlob: keyBlob,
                     connection: connection,
-                    authController: authController
+                    authController: authController,
+                    keys: keys
                 )
-            },
-            failureSignal: { [weak self] failure in
-                Task { @MainActor in
-                    await self?.recordFailure(.clientLoop(failure), from: generation)
-                }
             }
         )
         proxy = newProxy
@@ -227,31 +264,14 @@ final class SSHProxyCoordinator {
         do {
             try await newProxy.start()
         } catch {
-            onError(String(localized: "Failed to start SSH proxy: \(error.localizedDescription)"))
-            await resetStartupState()
+            onError(String(localized: "Failed to start SSH agent: \(error.localizedDescription)"))
+            proxy = nil
             return
         }
 
-        updateSSHHealth(.ok())
-    }
-
-    /// Restores `startProxy()`'s invariants after a failure along any of
-    /// its three failure paths. After this returns, `proxy == nil` and
-    /// `daemonManager == nil`, and any daemon this coordinator started has
-    /// been asked to stop. Safe to call even when neither field was ever
-    /// assigned — `stopDaemon()` guards on `daemonStartedByUs`, and `nil`-
-    /// assignment on an already-`nil` property is a no-op.
-    ///
-    /// The snapshot-then-nil-then-await ordering is load-bearing: nil
-    /// assignments run synchronously on the MainActor before any suspension,
-    /// so if a concurrent `startProxy()` interleaves during `stopDaemon()`'s
-    /// suspension and assigns new `proxy` / `daemonManager` values, this
-    /// helper will not clobber them on resumption.
-    private func resetStartupState() async {
-        let managerToStop = daemonManager
-        proxy = nil
-        daemonManager = nil
-        await managerToStop?.stopDaemon()
+        // A restart while Pass CLI is unavailable keeps the CLI-derived state; only the CLI sanity
+        // check clears it.
+        updateSSHHealth(ProxyHealthState.passCLIUnavailable(passCLIStatusStore.health) ?? .ok())
     }
 
     func stopProxy() async {
@@ -259,18 +279,14 @@ final class SSHProxyCoordinator {
             await proxy.stop()
             self.proxy = nil
         }
-        if let daemonManager {
-            await daemonManager.stopDaemon()
-            self.daemonManager = nil
-        }
+        await revokeCachedKeys()
         updateSSHHealth(.disabled)
     }
 
     /// Restarts the SSH proxy if it is enabled but not currently running.
     ///
-    /// Used by the CLI-login recovery path to heal a proxy that died when
-    /// an earlier auto-heal restart bailed out (typically because pass-cli
-    /// was logged out and `daemon.startDaemon()` threw). Safe to call
+    /// Used by the CLI-login recovery path to heal a proxy whose earlier
+    /// start failed (for example because the socket could not be bound). Safe to call
     /// concurrently with another restart attempt — the `ProxyGuardState`
     /// check returns `false` immediately if a restart is already in flight.
     ///
@@ -292,4 +308,10 @@ final class SSHProxyCoordinator {
         return true
     }
 
+}
+
+/// Offline Mode is unavailable: no cached copy is ever usable.
+nonisolated struct NoCachedSecretItemResolver: CachedSecretItemResolving {
+    func resolveCachedItem(itemId: String, vaultId: String) async throws -> ResolvedSecret<CLIItem>? { nil }
+    func hasUsableCachedItem(itemId: String, vaultId: String) async -> Bool { false }
 }

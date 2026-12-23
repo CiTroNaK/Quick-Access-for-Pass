@@ -11,6 +11,8 @@ nonisolated extension DatabaseManager {
         registerOfflineSnapshotContentMigration(&migrator)
         registerFolderMigration(&migrator)
         registerPassUsageMigration(&migrator)
+        registerSSHPublicKeyMigration(&migrator)
+        registerRunBindingMigration(&migrator)
         try migrator.migrate(writer)
     }
 

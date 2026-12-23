@@ -2,18 +2,6 @@ import Testing
 import Foundation
 @testable import Quick_Access_for_Pass
 
-private actor SecretResolutionRecorder {
-    private var count = 0
-
-    func record() {
-        count += 1
-    }
-
-    func countValue() -> Int {
-        count
-    }
-}
-
 @Suite("Run coordinator locked-path behavior")
 @MainActor
 struct RunProxyCoordinatorLockTests {
@@ -27,7 +15,7 @@ struct RunProxyCoordinatorLockTests {
     private func makeFixture(
         isLocked: Bool,
         panelResult: Bool,
-        secretResolver: @escaping @Sendable ([RunProfileEnvMapping], String) async throws -> [String: String] = { _, _ in [:] }
+        cachedResolver: FakeRunCachedResolver = FakeRunCachedResolver()
     ) throws -> (RunProxyCoordinator, Recorder, DatabaseManager) {
         let recorder = Recorder()
         let database = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
@@ -46,12 +34,14 @@ struct RunProxyCoordinatorLockTests {
         let coordinator = RunProxyCoordinator(
             cliService: PassCLIService(cliPath: nil),
             databaseManager: database,
+            secretResolver: FakeRunLiveResolver(),
+            cachedResolver: cachedResolver,
+            revocationEpoch: RevocationEpoch(),
             onError: { _ in },
             healthStore: ProxyHealthStore(),
             passCLIStatusStore: PassCLIStatusStore(),
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            authCallbacks: .noop,
-            secretResolver: secretResolver
+            authCallbacks: .noop
         )
         coordinator.isAppLocked = { isLocked }
         coordinator.showLockedPanel = {
@@ -110,14 +100,11 @@ struct RunProxyCoordinatorLockTests {
 
     @Test(arguments: [false, true], [false, true])
     func cachedDenialSkipsLockUiAndSecretResolution(broaderSessionApproval: Bool, exactDenial: Bool) async throws {
-        let resolutionRecorder = SecretResolutionRecorder()
+        let cachedResolver = FakeRunCachedResolver(items: ["item": try RunTestItems.login()])
         let (coordinator, recorder, database) = try makeFixture(
             isLocked: true,
             panelResult: true,
-            secretResolver: { _, _ in
-                await resolutionRecorder.record()
-                return ["TOKEN": "test"]
-            }
+            cachedResolver: cachedResolver
         )
         let controller = RunAuthWindowController(
             databaseManager: database,
@@ -132,7 +119,11 @@ struct RunProxyCoordinatorLockTests {
                     id: nil,
                     profileId: profile.id ?? 0,
                     envVariable: "TOKEN",
-                    secretReference: "pass://vault/item/field"
+                    secretReference: "pass://vault/item/field",
+                    state: .bound,
+                    vaultId: "vault",
+                    itemId: "item",
+                    field: .standard(.password)
                 ),
             ]
         )
@@ -171,7 +162,7 @@ struct RunProxyCoordinatorLockTests {
         #expect(response.decision == .deny)
         #expect(response.env == nil)
         #expect(recorder.events.isEmpty)
-        #expect(await resolutionRecorder.countValue() == 0)
+        #expect(cachedResolver.calls == 0)
     }
 
     @Test func lockedAndPanelDeniesReturnsDenyAndClearsContext() async throws {

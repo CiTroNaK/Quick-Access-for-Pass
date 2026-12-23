@@ -5,8 +5,17 @@ extension SSHProxyCoordinator {
     func authorizeProxyRequest(
         keyBlob: Data,
         connection: VerifiedConnection,
-        authController: SSHAuthWindowController
+        authController: SSHAuthWindowController,
+        keys: any SSHAgentKeyProviding
     ) async -> SSHAuthorizationResult {
+        // A key the agent cannot use now is refused before any prompt or remembered decision,
+        // so the user is never asked to approve a signature that would fail anyway.
+        guard await keys.canSign(keyBlob) else { return .deny }
+
+        // Cached decisions skip the lock prompt, but an expired inactivity
+        // window must still be observed so it revokes cached keys.
+        _ = isAppLocked()
+
         if let cachedResult = authController.cachedAuthorizationResult(
             for: keyBlob,
             connection: connection

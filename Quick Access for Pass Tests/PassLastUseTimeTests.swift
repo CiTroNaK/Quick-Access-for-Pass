@@ -147,11 +147,11 @@ struct PassLastUseTimeTests {
         }
     }
 
-    @Test("fresh databases register all eighteen migrations")
+    @Test("fresh databases register all twenty migrations")
     func freshSchema() throws {
         let database = try DatabaseManager(inMemory: true, passphrase: Data("synthetic".utf8))
         try database.reader.read { (db: Database) throws in
-            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") == 18)
+            #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM grdb_migrations") == 20)
             #expect(try db.columns(in: "items").contains { $0.name == "passLastUsedAt" })
         }
     }

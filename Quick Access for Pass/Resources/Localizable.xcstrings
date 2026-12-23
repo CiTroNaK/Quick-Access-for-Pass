@@ -1054,16 +1054,6 @@
         }
       }
     },
-    "Add Mapping" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Přidat mapování"
-          }
-        }
-      }
-    },
     "Add Profile" : {
       "localizations" : {
         "cs" : {
@@ -2127,17 +2117,6 @@
         }
       }
     },
-    "ENV_VAR" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ENV_VAR"
-          }
-        }
-      },
-      "shouldTranslate" : false
-    },
     "Environment Mappings" : {
       "localizations" : {
         "cs" : {
@@ -2284,16 +2263,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nepodařilo se spustit SSH agenta: %@"
-          }
-        }
-      }
-    },
-    "Failed to start SSH proxy: %@" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nepodařilo se spustit SSH proxy: %@"
           }
         }
       }
@@ -3417,16 +3386,6 @@
         }
       }
     },
-    "pass://vault/item/field" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "pass://vault/item/field"
-          }
-        }
-      }
-    },
     "Passport Number" : {
       "localizations" : {
         "cs" : {
@@ -4461,16 +4420,6 @@
         }
       }
     },
-    "SSH agent daemon started but socket not found at %@" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Démon SSH agenta byl spuštěn, ale socket nebyl na %@ nalezen"
-          }
-        }
-      }
-    },
     "SSH agent disabled" : {
       "localizations" : {
         "cs" : {
@@ -4952,16 +4901,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "chyba upstream"
-          }
-        }
-      }
-    },
-    "Upstream socket" : {
-      "localizations" : {
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Upstream socket"
           }
         }
       }
@@ -5740,6 +5679,13 @@
     "Choose": {"localizations":{"cs":{"stringUnit":{"state":"translated","value":"Vybrat"}}}},
     "Remembered run decisions (%lld)": {"localizations":{"cs":{"stringUnit":{"state":"translated","value":"Zapamatovaná rozhodnutí Run (%lld)"}}}},
     "Manage Run decisions…": {"localizations":{"cs":{"stringUnit":{"state":"translated","value":"Spravovat rozhodnutí Run…"}}}},
+    "Title": {"comment":"Run mapping field name: the title of a Pass item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Title"}},"cs":{"stringUnit":{"state":"translated","value":"Název"}}}},
+    "Password": {"comment":"Run mapping field name: the password of a Pass item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Password"}},"cs":{"stringUnit":{"state":"translated","value":"Heslo"}}}},
+    "One-Time Code": {"comment":"Run mapping field name: the two-factor (TOTP) code of a Pass item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"One-Time Code"}},"cs":{"stringUnit":{"state":"translated","value":"Jednorázový kód"}}}},
+    "URLs": {"comment":"Run mapping field name: the website addresses of a login item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"URLs"}},"cs":{"stringUnit":{"state":"translated","value":"Adresy URL"}}}},
+    "Card Number": {"comment":"Run mapping field name: a payment card number.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Card Number"}},"cs":{"stringUnit":{"state":"translated","value":"Číslo karty"}}}},
+    "Public Key": {"comment":"Run mapping field name: the public key of an SSH key item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Public Key"}},"cs":{"stringUnit":{"state":"translated","value":"Veřejný klíč"}}}},
+    "Wi-Fi Password": {"comment":"Run mapping field name: the password of a Wi-Fi item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Wi-Fi Password"}},"cs":{"stringUnit":{"state":"translated","value":"Heslo k Wi-Fi"}}}},
     "autoFillResolvingMessage": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Retrieving credential…"}},"cs":{"stringUnit":{"state":"translated","value":"Načítání přihlašovacích údajů…"}}}},
     "autoFillResolvingAccessibility": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Retrieving credential"}},"cs":{"stringUnit":{"state":"translated","value":"Načítání přihlašovacích údajů"}}}},
     "autoFillSearchCredentials": {"extractionState":"manual","localizations":{"en":{"stringUnit":{"state":"translated","value":"Search credentials"}},"cs":{"stringUnit":{"state":"translated","value":"Hledat přihlašovací údaje"}}}},
@@ -5749,7 +5695,49 @@
     "offlineLastRefreshedStatus": {"extractionState":"manual","comment":"Accessible offline status and localized refresh timestamp, respectively. No secret values.","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, last refreshed %@"}},"cs":{"stringUnit":{"state":"translated","value":"%@, poslední aktualizace %@"}}}},
     "offlineVaultLastRefreshedStatus": {"extractionState":"manual","comment":"Selected count, usable count, then localized refresh timestamp. Non-secret status only.","localizations":{"en":{"stringUnit":{"state":"translated","value":"%lld selected, %lld usable, last refreshed %@"}},"cs":{"stringUnit":{"state":"translated","value":"Vybráno: %lld, použitelných: %lld, poslední aktualizace %@"}}}},
     "sshDecisionKey": {"extractionState":"manual","comment":"Remembered-decision detail. Placeholder is the unchanged public key fingerprint, never a private key.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Key: %@"}},"cs":{"stringUnit":{"state":"translated","value":"Klíč: %@"}}}},
-    "sshUnknownKey": {"extractionState":"manual","comment":"Fallback display name with unchanged truncated public key fingerprint. Display only, not an authorization identity.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Key %@..."}},"cs":{"stringUnit":{"state":"translated","value":"Klíč %@..."}}}}
+    "sshUnknownKey": {"extractionState":"manual","comment":"Fallback display name with unchanged truncated public key fingerprint. Display only, not an authorization identity.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Key %@..."}},"cs":{"stringUnit":{"state":"translated","value":"Klíč %@..."}}}},
+    "%lld keys, %lld available offline": {"extractionState":"manual","comment":"SSH settings summary. First integer is the number of SSH keys, second how many of them have a usable offline copy.","localizations":{"en":{"stringUnit":{"state":"translated","value":"%#@keys@, %2$lld available offline"},"substitutions":{"keys":{"argNum":1,"formatSpecifier":"lld","variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"%arg key"}},"other":{"stringUnit":{"state":"translated","value":"%arg keys"}}}}}}},"cs":{"stringUnit":{"state":"translated","value":"%#@keys@, %#@offline@"},"substitutions":{"keys":{"argNum":1,"formatSpecifier":"lld","variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"%arg klíč"}},"few":{"stringUnit":{"state":"translated","value":"%arg klíče"}},"other":{"stringUnit":{"state":"translated","value":"%arg klíčů"}}}}},"offline":{"argNum":2,"formatSpecifier":"lld","variations":{"plural":{"one":{"stringUnit":{"state":"translated","value":"%arg dostupný offline"}},"few":{"stringUnit":{"state":"translated","value":"%arg dostupné offline"}},"other":{"stringUnit":{"state":"translated","value":"%arg dostupných offline"}}}}}}}}},
+    "SSH keys": {"extractionState":"manual","comment":"Heading of the SSH key summary in SSH settings and of its list sheet.","localizations":{"en":{"stringUnit":{"state":"translated","value":"SSH keys"}},"cs":{"stringUnit":{"state":"translated","value":"Klíče SSH"}}}},
+    "Show Keys…": {"extractionState":"manual","comment":"Button opening the sheet that lists SSH keys and their offline availability.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Show Keys…"}},"cs":{"stringUnit":{"state":"translated","value":"Zobrazit klíče…"}}}},
+    "Loading SSH keys…": {"extractionState":"manual","comment":"Shown while the SSH key list is being read.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Loading SSH keys…"}},"cs":{"stringUnit":{"state":"translated","value":"Načítání klíčů SSH…"}}}},
+    "No SSH keys in the synced vaults.": {"extractionState":"manual","comment":"Empty SSH key list, after applying the vault limit.","localizations":{"en":{"stringUnit":{"state":"translated","value":"No SSH keys in the synced vaults."}},"cs":{"stringUnit":{"state":"translated","value":"V synchronizovaných trezorech nejsou žádné klíče SSH."}}}},
+    "The SSH proxy is off. Turn it on to use these keys.": {"extractionState":"manual","comment":"Shown with the SSH key list while the SSH proxy setting is disabled.","localizations":{"en":{"stringUnit":{"state":"translated","value":"The SSH proxy is off. Turn it on to use these keys."}},"cs":{"stringUnit":{"state":"translated","value":"SSH proxy je vypnutá. Pro použití těchto klíčů ji zapněte."}}}},
+    "Available offline": {"extractionState":"manual","comment":"SSH key row status: a usable offline copy exists.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Available offline"}},"cs":{"stringUnit":{"state":"translated","value":"Dostupný offline"}}}},
+    "Needs Pass CLI": {"extractionState":"manual","comment":"SSH key row status: no offline copy, so signing reads the key through Pass CLI. Keep the product name.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Needs Pass CLI"}},"cs":{"stringUnit":{"state":"translated","value":"Vyžaduje Pass CLI"}}}},
+    "Unsupported key type": {"extractionState":"manual","comment":"SSH key row status: the built-in SSH agent cannot use this key.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Unsupported key type"}},"cs":{"stringUnit":{"state":"translated","value":"Nepodporovaný typ klíče"}}}},
+    "Cannot run: %@ needs re-picking in Quick Access for Pass.": {"extractionState":"manual","comment":"qa-run error for a Run profile variable whose item or field must be chosen again. The placeholder is an environment variable name, shown verbatim. Keep the product name.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cannot run: %@ needs re-picking in Quick Access for Pass."}},"cs":{"stringUnit":{"state":"translated","value":"Nelze spustit: pro %@ je potřeba znovu vybrat položku v Quick Access for Pass."}}}},
+    "Cannot run: %@ is unavailable. Its item has no offline copy and Pass CLI cannot read it.": {"extractionState":"manual","comment":"qa-run error. The placeholder is an environment variable name, shown verbatim. Keep the product name Pass CLI.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cannot run: %@ is unavailable. Its item has no offline copy and Pass CLI cannot read it."}},"cs":{"stringUnit":{"state":"translated","value":"Nelze spustit: %@ není k dispozici. Položka nemá offline kopii a Pass CLI ji nemůže načíst."}}}},
+    "Cannot run: the field for %@ is missing from its item.": {"extractionState":"manual","comment":"qa-run error for a bound field that no longer exists or is ambiguous. The placeholder is an environment variable name, shown verbatim.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cannot run: the field for %@ is missing from its item."}},"cs":{"stringUnit":{"state":"translated","value":"Nelze spustit: pole pro %@ v položce chybí."}}}},
+    "Waiting for sync": {"extractionState":"manual","comment":"Run mapping row status: the pass:// reference is bound to an item automatically after the next sync.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Waiting for sync"}},"cs":{"stringUnit":{"state":"translated","value":"Čeká na synchronizaci"}}}},
+    "Needs re-picking": {"extractionState":"manual","comment":"Run mapping row status: the reference could not be bound automatically; the user must pick the item and field again.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Needs re-picking"}},"cs":{"stringUnit":{"state":"translated","value":"Je potřeba znovu vybrat"}}}},
+    "%@, sensitive": {"extractionState":"manual","comment":"VoiceOver label of a Run field that holds a secret. The placeholder is the field name, shown verbatim; no value is read.","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, sensitive"}},"cs":{"stringUnit":{"state":"translated","value":"%@, citlivé"}}}},
+    "Offline copy": {"extractionState":"manual","comment":"Chip next to a Pass item in Run mapping rows and the item picker: a usable Offline Mode copy exists.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Offline copy"}},"cs":{"stringUnit":{"state":"translated","value":"Offline kopie"}}}},
+    "Code": {"extractionState":"manual","comment":"Run one-time code output option: pass the current six-digit code.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Code"}},"cs":{"stringUnit":{"state":"translated","value":"Kód"}}}},
+    "URI": {"extractionState":"manual","comment":"Run one-time code output option: pass the full otpauth:// URI. Keep the abbreviation.","localizations":{"en":{"stringUnit":{"state":"translated","value":"URI"}},"cs":{"stringUnit":{"state":"translated","value":"URI"}}}},
+    "One-time code output": {"extractionState":"manual","comment":"Label of the Code/URI choice for a Run variable bound to a one-time code field.","localizations":{"en":{"stringUnit":{"state":"translated","value":"One-time code output"}},"cs":{"stringUnit":{"state":"translated","value":"Výstup jednorázového kódu"}}}},
+    "Pass the current code or the full otpauth:// URI": {"extractionState":"manual","comment":"Help tag of the Code/URI choice for a Run one-time code field. Keep otpauth:// unchanged.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Pass the current code or the full otpauth:// URI"}},"cs":{"stringUnit":{"state":"translated","value":"Předat aktuální kód, nebo celé URI otpauth://"}}}},
+    "Environment variable": {"extractionState":"manual","comment":"Accessibility label of the environment variable name field in a Run mapping row.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Environment variable"}},"cs":{"stringUnit":{"state":"translated","value":"Proměnná prostředí"}}}},
+    "Variable names must be unique": {"extractionState":"manual","comment":"Run profile editor warning: two mappings use the same environment variable name, so saving is disabled.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Variable names must be unique"}},"cs":{"stringUnit":{"state":"translated","value":"Názvy proměnných musí být jedinečné"}}}},
+    "Duplicate variable name": {"extractionState":"manual","comment":"VoiceOver label of the warning icon on a Run mapping whose variable name is used twice.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Duplicate variable name"}},"cs":{"stringUnit":{"state":"translated","value":"Duplicitní název proměnné"}}}},
+    "Loading item": {"extractionState":"manual","comment":"VoiceOver label of the progress indicator while a Run mapping's bound item is read.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Loading item"}},"cs":{"stringUnit":{"state":"translated","value":"Načítání položky"}}}},
+    "Item not found": {"extractionState":"manual","comment":"Run mapping row status: the bound Pass item no longer exists in its vault or was moved to trash.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Item not found"}},"cs":{"stringUnit":{"state":"translated","value":"Položka nenalezena"}}}},
+    "Pick…": {"extractionState":"manual","comment":"Button opening the item and field picker to bind or re-bind a Run mapping.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Pick…"}},"cs":{"stringUnit":{"state":"translated","value":"Vybrat…"}}}},
+    "Fixed value": {"extractionState":"manual","comment":"Accessibility label of a Run mapping whose stored text is used as the value itself.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Fixed value"}},"cs":{"stringUnit":{"state":"translated","value":"Pevná hodnota"}}}},
+    "Replace with Item…": {"extractionState":"manual","comment":"Button replacing a Run mapping's fixed value with a field of a Pass item.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Replace with Item…"}},"cs":{"stringUnit":{"state":"translated","value":"Nahradit položkou…"}}}},
+    "Field": {"extractionState":"manual","comment":"Accessibility label of the menu that chooses which field of the bound item a Run variable uses.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Field"}},"cs":{"stringUnit":{"state":"translated","value":"Pole"}}}},
+    "Choose an Item": {"extractionState":"manual","comment":"Heading of the first step of the Run mapping picker sheet.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Choose an Item"}},"cs":{"stringUnit":{"state":"translated","value":"Vyberte položku"}}}},
+    "Search items": {"extractionState":"manual","comment":"Search field label and placeholder in the Run mapping picker.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Search items"}},"cs":{"stringUnit":{"state":"translated","value":"Hledat položky"}}}},
+    "No matching items": {"extractionState":"manual","comment":"Run mapping picker: the search found no active items.","localizations":{"en":{"stringUnit":{"state":"translated","value":"No matching items"}},"cs":{"stringUnit":{"state":"translated","value":"Žádné odpovídající položky"}}}},
+    "%@, %@, available offline": {"extractionState":"manual","comment":"VoiceOver label of a Run picker result. Placeholders are the item title and the vault name, shown verbatim.","localizations":{"en":{"stringUnit":{"state":"translated","value":"%@, %@, available offline"}},"cs":{"stringUnit":{"state":"translated","value":"%1$@, %2$@, dostupná offline"}}}},
+    "Choose a Field": {"extractionState":"manual","comment":"Heading of the field step of the Run mapping picker sheet. Field values are never shown.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Choose a Field"}},"cs":{"stringUnit":{"state":"translated","value":"Vyberte pole"}}}},
+    "Picked %@ from %@": {"extractionState":"manual","comment":"VoiceOver announcement after binding a Run mapping. Placeholders are the field name and the item title, shown verbatim.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Picked %@ from %@"}},"cs":{"stringUnit":{"state":"translated","value":"Vybráno pole %1$@ z položky %2$@"}}}},
+    "Next": {"extractionState":"manual","comment":"Run mapping picker button: continue from the chosen item to its fields.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Next"}},"cs":{"stringUnit":{"state":"translated","value":"Další"}}}},
+    "Add from Pass…": {"extractionState":"manual","comment":"Run profile editor button adding a mapping by picking a Pass item and field. Keep the product name Pass.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Add from Pass…"}},"cs":{"stringUnit":{"state":"translated","value":"Přidat z Pass…"}}}},
+    "The profile could not be saved.": {"extractionState":"manual","comment":"Run profile editor error when saving fails for an unexpected reason.","localizations":{"en":{"stringUnit":{"state":"translated","value":"The profile could not be saved."}},"cs":{"stringUnit":{"state":"translated","value":"Profil se nepodařilo uložit."}}}},
+    "Items could not be searched.": {"extractionState":"manual","comment":"Run mapping picker: the local item search failed. Not the same as no matches.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Items could not be searched."}},"cs":{"stringUnit":{"state":"translated","value":"Položky se nepodařilo vyhledat."}}}},
+    "Item details could not be read": {"extractionState":"manual","comment":"Run mapping row status: reading the bound item's metadata failed. The item may still exist; it is not reported missing.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Item details could not be read"}},"cs":{"stringUnit":{"state":"translated","value":"Údaje o položce se nepodařilo načíst"}}}},
+    "The profile's mappings could not be read. Try again.": {"extractionState":"manual","comment":"Run settings error: the editor did not open because the profile's stored mappings could not be read.","localizations":{"en":{"stringUnit":{"state":"translated","value":"The profile's mappings could not be read. Try again."}},"cs":{"stringUnit":{"state":"translated","value":"Mapování profilu se nepodařilo načíst. Zkuste to znovu."}}}},
+    "Cannot run: %@ is defined more than once in this profile.": {"extractionState":"manual","comment":"qa-run error for a Run profile that maps the same environment variable twice. The placeholder is an environment variable name, shown verbatim.","localizations":{"en":{"stringUnit":{"state":"translated","value":"Cannot run: %@ is defined more than once in this profile."}},"cs":{"stringUnit":{"state":"translated","value":"Nelze spustit: proměnná %@ je v tomto profilu definována vícekrát."}}}}
   },
   "version" : "1.0"
 }

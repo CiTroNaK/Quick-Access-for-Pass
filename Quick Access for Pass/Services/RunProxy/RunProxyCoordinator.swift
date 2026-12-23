@@ -16,17 +16,22 @@ final class RunProxyCoordinator {
     private let coreDetailsProvider: any HerdrCoreTerminalDetailsProviding
     private let coreSettings: HerdrCoreSettings?
     private let authCallbacks: AuthDialogHelper.Callbacks
-    private let secretResolver: @Sendable ([RunProfileEnvMapping], String) async throws -> [String: String]
+    let mappingResolver: RunMappingResolver
+    let revocationEpoch: RevocationEpoch
     var isAppLocked: @MainActor @Sendable () -> Bool = { false }
+    /// The epoch the most recent inactivity-expiry observation revoked to, if any. Only that
+    /// revocation lets an approved request be prepared again; see `releaseApproved`.
+    var inactivityRevocationEpoch: @MainActor @Sendable () -> UInt64? = { nil }
     var showLockedPanel: (@MainActor @Sendable () async -> Bool)?
     var setPendingLockContext: @MainActor @Sendable (PendingLockContext) -> UUID = { _ in UUID() }
     var clearPendingLockContext: @MainActor @Sendable (UUID) -> Void = { _ in }
 
     private(set) var proxy: RunProxy?
-    private var authWindowController: RunAuthWindowController?
+    var authWindowController: RunAuthWindowController?
     var lastEnabled = false
-    var resolvedSecrets: [String: (env: [String: String], resolvedAt: Date)] = [:]
-    private var inFlightResolutions: [String: Task<[String: String], Error>] = [:]
+    /// Pass CLI-sourced values per profile slug. Memory only; see `RunResolvedValues`.
+    var resolvedSecrets: [String: RunResolvedValues] = [:]
+    var inFlightPreparations: [UUID: Task<PreparedRunEnvironment, Error>] = [:]
 
     var autoHeal = AutoHealStateMachine()
     var guardState = ProxyGuardState()
@@ -34,6 +39,9 @@ final class RunProxyCoordinator {
     init(
         cliService: PassCLIService,
         databaseManager: DatabaseManager,
+        secretResolver: (any SecretItemResolving)? = nil,
+        cachedResolver: (any CachedSecretItemResolving)? = nil,
+        revocationEpoch: RevocationEpoch,
         onError: @escaping ProxyErrorHandler,
         healthStore: ProxyHealthStore,
         passCLIStatusStore: PassCLIStatusStore,
@@ -44,9 +52,7 @@ final class RunProxyCoordinator {
         coreDetailsProvider: (any HerdrCoreTerminalDetailsProviding)? = nil,
         coreSettings: HerdrCoreSettings? = nil,
         authCallbacks: AuthDialogHelper.Callbacks = .noop,
-        secretResolver: @escaping @Sendable ([RunProfileEnvMapping], String) async throws -> [String: String] = { mappings, cliPath in
-            try await RunSecretResolver.resolve(mappings: mappings, cliPath: cliPath)
-        }
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.cliService = cliService
         self.databaseManager = databaseManager
@@ -60,7 +66,15 @@ final class RunProxyCoordinator {
         self.coreDetailsProvider = coreDetailsProvider ?? UnavailableHerdrCoreDetailsProvider()
         self.coreSettings = coreSettings
         self.authCallbacks = authCallbacks
-        self.secretResolver = secretResolver
+        self.revocationEpoch = revocationEpoch
+        self.mappingResolver = RunMappingResolver(
+            databaseManager: databaseManager,
+            resolver: secretResolver ?? LiveSecretItemResolver(cliService: cliService),
+            cachedResolver: cachedResolver ?? NoCachedSecretItemResolver(),
+            // Read live at each use, so a recovered Pass CLI is used again at once.
+            isPassCLIAvailable: { @MainActor in passCLIStatusStore.health == .ok },
+            now: now
+        )
     }
 
     // MARK: - Public
@@ -104,8 +118,7 @@ final class RunProxyCoordinator {
             await proxy.stop()
             self.proxy = nil
         }
-        resolvedSecrets.removeAll(keepingCapacity: false)
-        inFlightResolutions.removeAll(keepingCapacity: false)
+        clearResolvedSecrets()
         autoHeal = AutoHealStateMachine()
     }
 
@@ -115,8 +128,7 @@ final class RunProxyCoordinator {
         let listenPath = NSString(string: DefaultsKey.runProxySocketPath).expandingTildeInPath
         unlink(listenPath)
         proxy = nil
-        resolvedSecrets.removeAll(keepingCapacity: false)
-        inFlightResolutions.removeAll(keepingCapacity: false)
+        clearResolvedSecrets()
     }
 
     // MARK: - Private
@@ -157,40 +169,29 @@ final class RunProxyCoordinator {
             return
         }
 
-        updateRunHealth(.ok())
+        // A restart while Pass CLI is unavailable keeps the CLI-derived state; only the CLI sanity
+        // check clears it.
+        updateRunHealth(Self.healthAfterStart(cliHealth: passCLIStatusStore.health))
     }
 
     func stopProxy() async {
+        // Pending prompts are dismissed as denials; their requests release nothing.
+        authWindowController?.cancelAll()
         if let proxy {
             await proxy.stop()
             self.proxy = nil
         }
-        resolvedSecrets.removeAll(keepingCapacity: false)
-        inFlightResolutions.removeAll(keepingCapacity: false)
+        clearResolvedSecrets()
         updateRunHealth(.disabled)
     }
 
-    func setResolvedSecrets(_ env: [String: String], for slug: String) {
-        resolvedSecrets[slug] = (env: env, resolvedAt: Date())
-    }
-
-    /// Dedupes concurrent resolutions of the same profile slug. Second and
-    /// subsequent callers await the first in-flight Task.
-    func resolveSecrets(
-        forProfileSlug slug: String,
-        mappings: [RunProfileEnvMapping]
-    ) async throws -> [String: String] {
-        if let existing = inFlightResolutions[slug] {
-            return try await existing.value
-        }
-        let cli = cliService
-        let secretResolver = secretResolver
-        let task = Task<[String: String], Error> {
-            try await secretResolver(mappings, cli.cliPath)
-        }
-        inFlightResolutions[slug] = task
-        defer { inFlightResolutions[slug] = nil }
-        return try await task.value
+    /// Makes every cached and in-flight Run value unusable: cancels preparations, drops cached
+    /// values and revokes the app-wide epoch, so a preparation that still finishes releases nothing.
+    func clearResolvedSecrets() {
+        revocationEpoch.revoke()
+        for task in inFlightPreparations.values { task.cancel() }
+        inFlightPreparations.removeAll(keepingCapacity: false)
+        resolvedSecrets.removeAll(keepingCapacity: false)
     }
 
     // MARK: - Health
@@ -208,25 +209,22 @@ final class RunProxyCoordinator {
     /// Mirrors the switch body of the legacy `runPassCLISanityCheck(runner:)`
     /// minus the three `passCLIStatusStore.{health, identity, version}` writes.
     func handleCLIHealthTransition(to health: PassCLIHealth) {
+        // A lost Pass CLI session revokes values read through it, whether or not Run is enabled.
+        if health == .notLoggedIn || health == .localSessionUnreadable {
+            clearResolvedSecrets()
+        }
+        guard lastEnabled else { return }
         switch health {
         case .ok:
             AppLogger.coordinator.notice("run CLI transition -> ok")
-            switch healthStore.runHealth {
-            case .unreachable(.passCLINotLoggedIn),
-                 .unreachable(.passCLIFailed):
+            if healthStore.runHealth.isPassCLIDerived {
                 updateRunHealth(.ok())
-            default:
-                break
             }
-        case .notLoggedIn, .localSessionUnreadable:
-            AppLogger.coordinator.error("run CLI transition -> notLoggedIn")
-            updateRunHealth(.unreachable(.passCLINotLoggedIn))
-        case .notInstalled:
-            AppLogger.coordinator.error("run CLI transition -> notInstalled")
-            updateRunHealth(.unreachable(.passCLIFailed("pass-cli not found")))
-        case .failed(let reason):
-            AppLogger.coordinator.error("run CLI transition -> failed reason=\(reason, privacy: .public)")
-            updateRunHealth(.unreachable(.passCLIFailed(reason)))
+        // Run keeps serving authorized Offline Mode copies, so a Pass CLI problem degrades it
+        // rather than making it unreachable.
+        case .notLoggedIn, .localSessionUnreadable, .notInstalled, .failed:
+            AppLogger.coordinator.error("run CLI transition -> unavailable")
+            if let state = ProxyHealthState.passCLIUnavailable(health) { updateRunHealth(state) }
         }
     }
 
@@ -328,7 +326,7 @@ extension RunProxyCoordinator {
                 guardEndRestart: { [self] in guardState.endRestart() },
                 autoHealBeginRestart: { [self] in autoHeal.beginRestart() },
                 autoHealEndRestart: { [self] in autoHeal.endRestart(now: Date()) },
-                onHealthy: { [self] in updateRunHealth(.ok()) },
+                onHealthy: { [self] in updateRunHealth(Self.nextRunHealth(onHealthyProbeGiven: healthStore.runHealth)) },
                 onDegraded: { [self] in updateRunHealth(.degraded(.probeFailed)) },
                 onUnreachable: { [self] in updateRunHealth(.unreachable(.cooldown)) },
                 restart: { [self] in
@@ -369,12 +367,12 @@ extension RunProxyCoordinator {
     nonisolated static func nextRunHealth(
         onHealthyProbeGiven current: ProxyHealthState
     ) -> ProxyHealthState {
-        switch current {
-        case .unreachable(.passCLINotLoggedIn),
-             .unreachable(.passCLIFailed):
-            return current
-        default:
-            return .ok()
-        }
+        current.isPassCLIDerived ? current : .ok()
+    }
+
+    /// The `runHealth` written once the proxy listens: the Pass CLI-derived state while Pass CLI
+    /// is unavailable, otherwise `.ok()`.
+    nonisolated static func healthAfterStart(cliHealth: PassCLIHealth) -> ProxyHealthState {
+        ProxyHealthState.passCLIUnavailable(cliHealth) ?? .ok()
     }
 }

@@ -2,9 +2,9 @@ import SwiftUI
 
 struct SSHSettingsTab: View {
     @Binding var sshProxyEnabled: Bool
-    @Binding var sshUpstreamSocketPath: String
     @Environment(ProxyHealthStore.self) private var healthStore
     @Environment(\.databaseManager) private var databaseManager
+    @Environment(\.cachedSecretResolver) private var cachedSecretResolver
     @State private var isDecisionsManagerPresented = false
 
     var body: some View {
@@ -34,20 +34,22 @@ struct SSHSettingsTab: View {
                     .accessibilityLabel(String(localized: "Copy proxy socket path"))
                 }
             }
-            SettingsLayout.settingsRow(label: "Upstream socket") {
-                TextField(
-                    SSHAgentConstants.defaultUpstreamSocketPath,
-                    text: $sshUpstreamSocketPath
-                )
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 220)
-            }
 
             Divider()
 
             SSHVaultFilterView()
 
             Divider()
+
+            if let databaseManager {
+                SSHKeysSummaryView(
+                    database: databaseManager, resolver: cachedSecretResolver, isProxyEnabled: sshProxyEnabled
+                )
+                // The model captures the resolver, which startup provides after the database.
+                .id(cachedSecretResolver != nil)
+
+                Divider()
+            }
 
             SSHShowCommandAppsView()
 

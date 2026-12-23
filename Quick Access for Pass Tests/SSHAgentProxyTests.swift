@@ -5,79 +5,6 @@ import os
 
 // MARK: - Test Helpers
 
-/// A minimal socket server that accepts one connection, reads a message, and sends a fixed response.
-private final class TestSocketServer: @unchecked Sendable {
-    let path: String
-    private var serverFd: Int32 = -1
-    private var thread: Thread?
-    private let responseProvider: @Sendable (SSHAgentMessage) -> Data
-
-    init(path: String, responseProvider: @escaping @Sendable (SSHAgentMessage) -> Data) {
-        self.path = path
-        self.responseProvider = responseProvider
-    }
-
-    func start() throws {
-        unlink(path)
-
-        serverFd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard serverFd >= 0 else { throw SSHAgentError.socketBindFailed }
-
-        var addr = sockaddr_un()
-        addr.sun_family = sa_family_t(AF_UNIX)
-        withUnsafeMutablePointer(to: &addr.sun_path) { ptr in
-            path.withCString { cstr in
-                _ = memcpy(ptr, cstr, min(path.utf8.count, 104))
-            }
-        }
-
-        let bindResult = withUnsafePointer(to: &addr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(serverFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        guard bindResult == 0 else {
-            close(serverFd)
-            throw SSHAgentError.socketBindFailed
-        }
-
-        guard listen(serverFd, 5) == 0 else {
-            close(serverFd)
-            throw SSHAgentError.socketBindFailed
-        }
-
-        let fd = serverFd
-        let provider = responseProvider
-        thread = Thread {
-            while true {
-                let clientFd = accept(fd, nil, nil)
-                guard clientFd >= 0 else { break }
-
-                let handle = FileHandle(fileDescriptor: clientFd, closeOnDealloc: false)
-                defer {
-                    close(clientFd)
-                }
-
-                // Handle messages in a loop
-                while true {
-                    guard let message = try? SSHAgentMessage.read(from: handle) else { break }
-                    let response = provider(message)
-                    handle.write(response)
-                }
-            }
-        }
-        thread?.start()
-    }
-
-    func stop() {
-        if serverFd >= 0 {
-            close(serverFd)
-            serverFd = -1
-        }
-        unlink(path)
-    }
-}
-
 /// A minimal socket client that connects to a Unix socket, sends data, and reads a response.
 private final class TestSocketClient: @unchecked Sendable {
     let path: String
@@ -136,7 +63,7 @@ private final class TestSocketClient: @unchecked Sendable {
 nonisolated private final class SSHDeniedTrace: Sendable {
     nonisolated enum Stage: Sendable {
         case clientConnected, requestSent, responseReadStarted, responseReadCompleted
-        case clientDisconnect, testThrew, upstreamStop
+        case clientDisconnect, testThrew
     }
     nonisolated enum Event: Sendable {
         case proxy(SSHAgentProxy.LifecycleTesting.Event)
@@ -173,6 +100,14 @@ nonisolated private final class SSHDeniedTrace: Sendable {
 
 // MARK: - Tests
 
+private func signRequestPayload(keyBlob: Data = Data([0x00, 0x01, 0x02, 0x03]), data: Data = Data([0xAA, 0xBB])) -> Data {
+    var writer = SSHWireWriter()
+    writer.appendString([UInt8](keyBlob))
+    writer.appendString([UInt8](data))
+    writer.appendUInt32(0)
+    return Data(writer.bytes)
+}
+
 @Suite("SSHAgentProxy Tests")
 struct SSHAgentProxyTests {
 
@@ -184,9 +119,8 @@ struct SSHAgentProxyTests {
 
         let proxy = SSHAgentProxy(
             listenPath: socketPath,
-            upstreamPath: "/dev/null",
-            authorizationHandler: { _, _ in .allow },
-            failureSignal: { _ in }
+            responder: { _ in SSHAgentMessage(type: .failure, payload: Data()) },
+            authorizationHandler: { _, _ in .allow }
         )
 
         try await proxy.start()
@@ -198,29 +132,28 @@ struct SSHAgentProxyTests {
         #expect(FileManager.default.fileExists(atPath: socketPath) == false)
     }
 
-    // MARK: - Request Identities Pass Through
+    // MARK: - Request Identities
 
-    @Test("request identities passes through to upstream")
-    func requestIdentitiesPassThrough() async throws {
-        let upstreamPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
+    @Test("request identities is answered by the responder without authorization")
+    func requestIdentities() async throws {
         let proxyPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
+        let authorizations = OSAllocatedUnfairLock(initialState: 0)
 
-        var identitiesPayload = Data()
-        identitiesPayload.append(contentsOf: withUnsafeBytes(of: UInt32(0).bigEndian) { Array($0) })
-        let identitiesResponse = SSHAgentMessage(
-            type: .identitiesAnswer,
-            payload: identitiesPayload
-        ).serialize()
-
-        let upstream = TestSocketServer(path: upstreamPath) { _ in identitiesResponse }
-        try upstream.start()
-        defer { upstream.stop() }
+        var writer = SSHWireWriter()
+        writer.appendUInt32(1)
+        writer.appendString([0x01, 0x02])
+        writer.appendString("Synthetic key")
+        let answer = SSHAgentMessage(type: .identitiesAnswer, payload: Data(writer.bytes))
 
         let proxy = SSHAgentProxy(
             listenPath: proxyPath,
-            upstreamPath: upstreamPath,
-            authorizationHandler: { _, _ in .allow },
-            failureSignal: { _ in }
+            responder: { request in
+                request.type == .requestIdentities ? answer : SSHAgentMessage(type: .failure, payload: Data())
+            },
+            authorizationHandler: { _, _ in
+                authorizations.withLock { $0 += 1 }
+                return .allow
+            }
         )
         try await proxy.start()
 
@@ -229,14 +162,12 @@ struct SSHAgentProxyTests {
             try client.connect()
             defer { client.disconnect() }
 
-            let requestMessage = SSHAgentMessage(type: .requestIdentities, payload: Data())
-            client.send(requestMessage.serialize())
+            client.send(SSHAgentMessage(type: .requestIdentities, payload: Data()).serialize())
 
             let response = try client.readMessage()
-            #expect(response.type == .identitiesAnswer)
-
             let identities = try response.parseIdentities()
-            #expect(identities.isEmpty)
+            #expect(identities == [SSHAgentIdentity(keyBlob: Data([0x01, 0x02]), comment: "Synthetic key")])
+            #expect(authorizations.withLock { $0 } == 0)
         } catch {
             await proxy.stop()
             throw error
@@ -246,29 +177,21 @@ struct SSHAgentProxyTests {
 
     // MARK: - Sign Request Denied
 
-    @Test("sign request denied returns failure")
+    @Test("sign request denied returns failure and never reaches the responder")
     func signRequestDenied() async throws {
-        let upstreamPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
         let proxyPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
         let trace = SSHDeniedTrace()
+        let responses = OSAllocatedUnfairLock(initialState: 0)
         // One bounded metadata snapshot, including a visible dropped counter.
-        // Existing cleanup is deliberately not joined/reordered to diagnose it.
         defer { print("SSH_DENIED_DIAGNOSTICS \(trace.snapshot())") }
-
-        let upstream = TestSocketServer(path: upstreamPath) { _ in
-            SSHAgentMessage.failureResponse()
-        }
-        try upstream.start()
-        defer {
-            trace.record(.fixture(.upstreamStop))
-            upstream.stop()
-        }
 
         let proxy = SSHAgentProxy(
             listenPath: proxyPath,
-            upstreamPath: upstreamPath,
+            responder: { _ in
+                responses.withLock { $0 += 1 }
+                return SSHAgentMessage(type: .signResponse, payload: Data())
+            },
             authorizationHandler: { _, _ in .deny },
-            failureSignal: { _ in },
             lifecycleTesting: .init(observe: { trace.record(.proxy($0)) })
         )
         try await proxy.start()
@@ -282,24 +205,13 @@ struct SSHAgentProxyTests {
                 client.disconnect()
             }
 
-            let keyBlob = Data([0x00, 0x01, 0x02, 0x03])
-            let signData = Data([0xAA, 0xBB])
-            let flags: UInt32 = 0
-
-            var payload = Data()
-            payload.append(contentsOf: withUnsafeBytes(of: UInt32(keyBlob.count).bigEndian) { Array($0) })
-            payload.append(keyBlob)
-            payload.append(contentsOf: withUnsafeBytes(of: UInt32(signData.count).bigEndian) { Array($0) })
-            payload.append(signData)
-            payload.append(contentsOf: withUnsafeBytes(of: flags.bigEndian) { Array($0) })
-
-            let signMessage = SSHAgentMessage(type: .signRequest, payload: payload)
-            client.send(signMessage.serialize())
+            client.send(SSHAgentMessage(type: .signRequest, payload: signRequestPayload()).serialize())
             trace.record(.fixture(.requestSent))
             trace.record(.fixture(.responseReadStarted))
             let response = try client.readMessage(readObservation: { trace.record(.clientResponseRead($0)) })
             trace.record(.fixture(.responseReadCompleted))
             #expect(response.type == .failure)
+            #expect(responses.withLock { $0 } == 0)
         } catch {
             trace.record(.fixture(.testThrew))
             await proxy.stop()
@@ -308,37 +220,26 @@ struct SSHAgentProxyTests {
         await proxy.stop()
     }
 
-    @Test("sign request allowed forwards to upstream and returns signature")
+    @Test("an allowed sign request returns the responder's signature unchanged")
     func signRequestAllowed() async throws {
-        let upstreamPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
         let proxyPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
 
-        // Canned signature response bytes. The exact bytes don't matter —
-        // we just verify that whatever upstream sends flows back to
-        // the client unchanged.
-        let signatureBlob = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04])
-        var signaturePayload = Data()
-        signaturePayload.append(contentsOf: withUnsafeBytes(of: UInt32(signatureBlob.count).bigEndian) { Array($0) })
-        signaturePayload.append(signatureBlob)
-        let signatureResponse = SSHAgentMessage(
-            type: .signResponse,
-            payload: signaturePayload
-        ).serialize()
-
-        let upstream = TestSocketServer(path: upstreamPath) { request in
-            if request.type == .signRequest {
-                return signatureResponse
-            }
-            return SSHAgentMessage.failureResponse()
-        }
-        try upstream.start()
-        defer { upstream.stop() }
+        var writer = SSHWireWriter()
+        writer.appendString([0xDE, 0xAD, 0xBE, 0xEF])
+        let signaturePayload = Data(writer.bytes)
+        let receivedKeyBlobs = OSAllocatedUnfairLock(initialState: [Data]())
 
         let proxy = SSHAgentProxy(
             listenPath: proxyPath,
-            upstreamPath: upstreamPath,
-            authorizationHandler: { _, _ in .allow },
-            failureSignal: { _ in }
+            responder: { request in
+                request.type == .signRequest
+                    ? SSHAgentMessage(type: .signResponse, payload: signaturePayload)
+                    : SSHAgentMessage(type: .failure, payload: Data())
+            },
+            authorizationHandler: { keyBlob, _ in
+                receivedKeyBlobs.withLock { $0.append(keyBlob) }
+                return .allow
+            }
         )
         try await proxy.start()
 
@@ -347,30 +248,108 @@ struct SSHAgentProxyTests {
             try client.connect()
             defer { client.disconnect() }
 
-            // Build sign request
-            let keyBlob = Data([0x00, 0x01, 0x02, 0x03])
-            let signData = Data([0xAA, 0xBB])
-            let flags: UInt32 = 0
-
-            var payload = Data()
-            payload.append(contentsOf: withUnsafeBytes(of: UInt32(keyBlob.count).bigEndian) { Array($0) })
-            payload.append(keyBlob)
-            payload.append(contentsOf: withUnsafeBytes(of: UInt32(signData.count).bigEndian) { Array($0) })
-            payload.append(signData)
-            payload.append(contentsOf: withUnsafeBytes(of: flags.bigEndian) { Array($0) })
-
-            let signMessage = SSHAgentMessage(type: .signRequest, payload: payload)
-            client.send(signMessage.serialize())
+            client.send(SSHAgentMessage(type: .signRequest, payload: signRequestPayload()).serialize())
 
             let response = try client.readMessage()
             #expect(response.type == .signResponse)
-
-            // Verify the full payload was forwarded unchanged
             #expect(response.payload == signaturePayload)
+            #expect(receivedKeyBlobs.withLock { $0 } == [Data([0x00, 0x01, 0x02, 0x03])])
         } catch {
             await proxy.stop()
             throw error
         }
         await proxy.stop()
+    }
+
+    // MARK: - Bounded waits
+
+    @Test("a responder that outlives its timeout is cancelled and the client gets a failure",
+          .timeLimit(.minutes(1)))
+    func responderTimeoutCancelsResponder() async throws {
+        let proxyPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
+        let probe = CancellationProbe()
+        let proxy = SSHAgentProxy(
+            listenPath: proxyPath,
+            responder: { _ in
+                await probe.waitUntilCancelled()
+                return SSHAgentMessage(type: .identitiesAnswer, payload: Data([0, 0, 0, 0]))
+            },
+            authorizationHandler: { _, _ in .allow },
+            lifecycleTesting: .init(observe: { _ in }, responseTimeout: .milliseconds(50))
+        )
+        try await proxy.start()
+
+        do {
+            let client = TestSocketClient(path: proxyPath)
+            try client.connect()
+            defer { client.disconnect() }
+
+            client.send(SSHAgentMessage(type: .requestIdentities, payload: Data()).serialize())
+            let response = try client.readMessage()
+            #expect(response.type == .failure)
+            await probe.cancelled()
+        } catch {
+            await proxy.stop()
+            throw error
+        }
+        await proxy.stop()
+    }
+
+    @Test("an authorization that outlives its timeout is cancelled, denied, and never reaches the responder",
+          .timeLimit(.minutes(1)))
+    func authorizationTimeoutCancelsHandler() async throws {
+        let proxyPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
+        let probe = CancellationProbe()
+        let responses = OSAllocatedUnfairLock(initialState: 0)
+        let proxy = SSHAgentProxy(
+            listenPath: proxyPath,
+            responder: { _ in
+                responses.withLock { $0 += 1 }
+                return SSHAgentMessage(type: .signResponse, payload: Data())
+            },
+            authorizationHandler: { _, _ in
+                await probe.waitUntilCancelled()
+                return .allow
+            },
+            lifecycleTesting: .init(observe: { _ in }, authorizationTimeout: .milliseconds(50))
+        )
+        try await proxy.start()
+
+        do {
+            let client = TestSocketClient(path: proxyPath)
+            try client.connect()
+            defer { client.disconnect() }
+
+            client.send(SSHAgentMessage(type: .signRequest, payload: signRequestPayload()).serialize())
+            let response = try client.readMessage()
+            #expect(response.type == .failure)
+            await probe.cancelled()
+            #expect(responses.withLock { $0 } == 0)
+        } catch {
+            await proxy.stop()
+            throw error
+        }
+        await proxy.stop()
+    }
+}
+
+/// Lets a fake handler wait until its task is cancelled, and a test wait for that cancellation.
+nonisolated private final class CancellationProbe: Sendable {
+    private let (released, releaseContinuation) = AsyncStream<Void>.makeStream()
+    private let (observed, observedContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+    /// Returns only once the calling task is cancelled.
+    func waitUntilCancelled() async {
+        await withTaskCancellationHandler {
+            for await _ in released {}
+        } onCancel: {
+            observedContinuation.yield()
+            releaseContinuation.finish()
+        }
+    }
+
+    /// Returns once a waiter has been cancelled.
+    func cancelled() async {
+        for await _ in observed { return }
     }
 }

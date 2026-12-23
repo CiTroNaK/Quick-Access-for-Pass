@@ -146,6 +146,7 @@ struct DatabaseManagerMigrationV10Tests {
                     appTeamID TEXT,
                     PRIMARY KEY (appIdentifier, subcommand, profileSlug)
                 );
+                CREATE TABLE runProfileEnvMappings (id INTEGER PRIMARY KEY, profileId INTEGER NOT NULL, envVariable TEXT NOT NULL, secretReference TEXT NOT NULL);
                 CREATE TABLE grdb_migrations (identifier TEXT PRIMARY KEY);
                 """)
             for version in 1...9 {

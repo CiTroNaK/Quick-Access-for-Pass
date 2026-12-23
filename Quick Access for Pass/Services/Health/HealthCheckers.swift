@@ -23,8 +23,8 @@ protocol RunProbeChecking: Sendable {
     func check(socketPath: String) async -> RunProbeResult
 }
 
-/// Probes the SSH proxy listen socket end-to-end by issuing a REQUEST_IDENTITIES
-/// through the proxy to the upstream pass-cli daemon. See
+/// Probes the SSH agent listen socket end-to-end by issuing a REQUEST_IDENTITIES
+/// that the built-in agent answers from synced metadata. See
 /// `SSHProxyProbe.listIdentities` for the contract.
 protocol SSHProbeChecking: Sendable {
     func check(listenPath: String) async -> SSHProbeResult

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 @MainActor
 private struct AppPassCLIHealthRefresher: PassCLIHealthRefreshing {
@@ -14,6 +15,8 @@ extension AppDelegate {
     func setupCoordinators() {
         notificationRouter = UserNotificationRouter()
 
+        // Before the launch sync starts, so references to already-synced items bind right away.
+        migrateRunMappings()
         syncCoordinator = SyncCoordinator(
             cliService: cliService!,
             databaseManager: databaseManager!,
@@ -29,6 +32,11 @@ extension AppDelegate {
             },
             onAuthenticationRequired: { [weak self] health in
                 await self?.healthCoordinator?.reportAuthenticationFailure(health: health)
+            },
+            onSyncSucceeded: { [weak self] in
+                self?.migrateRunMappings()
+                // Drops keys whose item the sync changed or deleted, before their next use.
+                await self?.sshCoordinator?.pruneKeyCache()
             }
         )
         syncCoordinator?.start()
@@ -44,6 +52,7 @@ extension AppDelegate {
 
         sshCoordinator = makeSSHCoordinator(authCallbacks: authCallbacks)
         wireLockClosures(on: sshCoordinator)
+        stopLegacySSHDaemonOnce(cliPath: cliService?.cliPath)
 
         runCoordinator = makeRunCoordinator(authCallbacks: authCallbacks)
         wireLockClosures(on: runCoordinator)
@@ -206,6 +215,23 @@ extension AppDelegate {
         systemLockObserver?.start()
     }
 
+    /// Binds typed `pass://` Run mappings to synced items. Logs counts only, never references.
+    func migrateRunMappings() {
+        guard let databaseManager else { return }
+        do {
+            let counts = try RunMappingMigrator(databaseManager: databaseManager).migratePending()
+            guard counts.bound + counts.needsRepick > 0 else { return }
+            AppLogger.runProxy.notice(
+                """
+                run mappings migrated: \(counts.bound, privacy: .public) bound, \
+                \(counts.needsRepick, privacy: .public) need re-picking, \(counts.pending, privacy: .public) pending
+                """
+            )
+        } catch {
+            AppLogger.runProxy.error("run mapping migration failed: \(error.localizedDescription, privacy: .private(mask: .hash))")
+        }
+    }
+
     func runLaunchTimeSanityCheck() {
         Task { [weak self] in
             await self?.healthCoordinator?.start()
@@ -219,6 +245,9 @@ extension AppDelegate {
         let coordinator = SSHProxyCoordinator(
             cliService: cliService!,
             databaseManager: databaseManager!,
+            secretResolver: offlineSecretResolver,
+            cachedResolver: offlineSecretResolver,
+            revocationEpoch: revocationEpoch,
             onError: { [weak self] message in self?.viewModel?.errorMessage = message },
             healthStore: healthStore,
             keychainService: keychainService!,
@@ -232,6 +261,18 @@ extension AppDelegate {
         )
         coordinator.setup()
         return coordinator
+    }
+
+    /// Stops the `pass-cli ssh-agent` daemon earlier versions started, once, through Pass CLI.
+    func stopLegacySSHDaemonOnce(cliPath: String?) {
+        guard let cliPath else { return }
+        Task {
+            await LegacySSHDaemonCleanup.runOnce(defaults: .standard) {
+                _ = try? await LiveCLIRunner().run(
+                    executablePath: cliPath, arguments: ["ssh-agent", "daemon", "stop"], timeout: 30
+                )
+            }
+        }
     }
 
     func setupAutoFillBroker() {
@@ -303,6 +344,9 @@ extension AppDelegate {
         let coordinator = RunProxyCoordinator(
             cliService: cliService!,
             databaseManager: databaseManager!,
+            secretResolver: offlineSecretResolver,
+            cachedResolver: offlineSecretResolver,
+            revocationEpoch: revocationEpoch,
             onError: { [weak self] message in self?.viewModel?.errorMessage = message },
             healthStore: healthStore,
             passCLIStatusStore: passCLIStatusStore,
@@ -336,6 +380,7 @@ extension AppDelegate {
 
     func wireLockClosures(on coordinator: RunProxyCoordinator?) {
         coordinator?.isAppLocked = { [weak self] in self?.isLocked ?? false }
+        coordinator?.inactivityRevocationEpoch = { [weak self] in self?.inactivityRevocationEpoch }
         coordinator?.showLockedPanel = { [weak self] in
             await self?.showPanelAndWaitForUnlock() ?? false
         }

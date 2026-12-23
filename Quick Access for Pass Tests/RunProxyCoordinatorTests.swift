@@ -25,6 +25,7 @@ struct RunProxyCoordinatorTests {
         let coordinator = RunProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
             onError: { [errors] message in errors.messages.append(message) },
             healthStore: ProxyHealthStore(),
             passCLIStatusStore: PassCLIStatusStore(),
@@ -91,91 +92,74 @@ struct RunProxyCoordinatorTests {
 
     // MARK: - CLI health propagation
 
-    private struct FakeRunner: CLIRunning {
-        let behavior: @Sendable (_ args: [String]) async throws -> Data
-        func run(executablePath: String, arguments: [String], timeout: TimeInterval) async throws -> Data {
-            try await behavior(arguments)
-        }
-    }
-
-    @Test("CLI notLoggedIn sets runHealth to unreachable(.passCLINotLoggedIn)")
-    func cliNotLoggedInSetsUnreachable() async throws {
-        defer { cleanup() }
+    private func makeHealthCoordinator(
+        enabled: Bool = true
+    ) throws -> (RunProxyCoordinator, ProxyHealthStore, RevocationEpoch) {
         let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
         let healthStore = ProxyHealthStore()
+        let epoch = RevocationEpoch()
         let coordinator = RunProxyCoordinator(
             cliService: PassCLIService(cliPath: "/fake/pass-cli"),
             databaseManager: db,
+            revocationEpoch: epoch,
             onError: { _ in },
             healthStore: healthStore,
             passCLIStatusStore: PassCLIStatusStore(),
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
             defaults: defaults
         )
+        coordinator.lastEnabled = enabled
+        return (coordinator, healthStore, epoch)
+    }
+
+    @Test("an unavailable Pass CLI degrades Run, which still serves offline copies", arguments: [
+        (PassCLIHealth.notLoggedIn, ProxyHealthState.degraded(.passCLINotLoggedIn)),
+        (PassCLIHealth.localSessionUnreadable, ProxyHealthState.degraded(.passCLINotLoggedIn)),
+        (PassCLIHealth.notInstalled, ProxyHealthState.degraded(.passCLIFailed("pass-cli not found"))),
+        (PassCLIHealth.failed(reason: "disk full"), ProxyHealthState.degraded(.passCLIFailed("disk full"))),
+    ])
+    func cliUnavailableDegrades(health: PassCLIHealth, expected: ProxyHealthState) throws {
+        defer { cleanup() }
+        let (coordinator, healthStore, _) = try makeHealthCoordinator()
         healthStore.runHealth = .ok()
+
+        coordinator.handleCLIHealthTransition(to: health)
+
+        #expect(healthStore.runHealth == expected)
+    }
+
+    @Test("a disabled Run proxy keeps its health on CLI transitions")
+    func disabledIgnoresCLIHealth() throws {
+        defer { cleanup() }
+        let (coordinator, healthStore, _) = try makeHealthCoordinator(enabled: false)
+        healthStore.runHealth = .disabled
 
         coordinator.handleCLIHealthTransition(to: .notLoggedIn)
 
-        #expect(healthStore.runHealth == .unreachable(.passCLINotLoggedIn))
+        #expect(healthStore.runHealth == .disabled)
     }
 
-    @Test("CLI notInstalled sets runHealth to unreachable(.passCLIFailed)")
-    func cliNotInstalledSetsUnreachable() async throws {
+    @Test("a lost Pass CLI session revokes cached Run values", arguments: [
+        PassCLIHealth.notLoggedIn, .localSessionUnreadable,
+    ])
+    func loggedOutRevokes(health: PassCLIHealth) throws {
         defer { cleanup() }
-        let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
-        let healthStore = ProxyHealthStore()
-        let coordinator = RunProxyCoordinator(
-            cliService: PassCLIService(cliPath: "/fake/pass-cli"),
-            databaseManager: db,
-            onError: { _ in },
-            healthStore: healthStore,
-            passCLIStatusStore: PassCLIStatusStore(),
-            keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            defaults: defaults
-        )
-        healthStore.runHealth = .ok()
+        let (coordinator, _, epoch) = try makeHealthCoordinator(enabled: false)
+        let token = epoch.current()
 
-        coordinator.handleCLIHealthTransition(to: .notInstalled)
+        coordinator.handleCLIHealthTransition(to: health)
 
-        #expect(healthStore.runHealth == .unreachable(.passCLIFailed("pass-cli not found")))
+        #expect(!epoch.isCurrent(token))
     }
 
-    @Test("CLI failed sets runHealth to unreachable(.passCLIFailed)")
-    func cliFailedSetsUnreachable() async throws {
+    @Test("CLI ok clears CLI-derived states", arguments: [
+        ProxyHealthState.degraded(.passCLINotLoggedIn), .degraded(.passCLIFailed("x")),
+        .unreachable(.passCLINotLoggedIn), .unreachable(.passCLIFailed("x")),
+    ])
+    func cliOkClearsCLICausedState(current: ProxyHealthState) throws {
         defer { cleanup() }
-        let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
-        let healthStore = ProxyHealthStore()
-        let coordinator = RunProxyCoordinator(
-            cliService: PassCLIService(cliPath: "/fake/pass-cli"),
-            databaseManager: db,
-            onError: { _ in },
-            healthStore: healthStore,
-            passCLIStatusStore: PassCLIStatusStore(),
-            keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            defaults: defaults
-        )
-        healthStore.runHealth = .ok()
-
-        coordinator.handleCLIHealthTransition(to: .failed(reason: "disk full"))
-
-        #expect(healthStore.runHealth == .unreachable(.passCLIFailed("disk full")))
-    }
-
-    @Test("CLI ok clears CLI-caused unreachable state")
-    func cliOkClearsCLICausedState() async throws {
-        defer { cleanup() }
-        let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
-        let healthStore = ProxyHealthStore()
-        let coordinator = RunProxyCoordinator(
-            cliService: PassCLIService(cliPath: "/fake/pass-cli"),
-            databaseManager: db,
-            onError: { _ in },
-            healthStore: healthStore,
-            passCLIStatusStore: PassCLIStatusStore(),
-            keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            defaults: defaults
-        )
-        healthStore.runHealth = .unreachable(.passCLINotLoggedIn)
+        let (coordinator, healthStore, _) = try makeHealthCoordinator()
+        healthStore.runHealth = current
 
         coordinator.handleCLIHealthTransition(to: .ok)
 
@@ -183,25 +167,35 @@ struct RunProxyCoordinatorTests {
     }
 
     @Test("CLI ok does not override probe-based failure")
-    func cliOkPreservesProbeFailure() async throws {
+    func cliOkPreservesProbeFailure() throws {
         defer { cleanup() }
-        let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
-        let healthStore = ProxyHealthStore()
-        let coordinator = RunProxyCoordinator(
-            cliService: PassCLIService(cliPath: "/fake/pass-cli"),
-            databaseManager: db,
-            onError: { _ in },
-            healthStore: healthStore,
-            passCLIStatusStore: PassCLIStatusStore(),
-            keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            defaults: defaults
-        )
+        let (coordinator, healthStore, _) = try makeHealthCoordinator()
         healthStore.runHealth = .unreachable(.cooldown)
 
         coordinator.handleCLIHealthTransition(to: .ok)
 
         #expect(healthStore.runHealth == .unreachable(.cooldown),
                 "CLI ok should not override probe-based failure")
+    }
+
+    @Test("a healthy probe keeps the CLI-derived degraded state")
+    func healthyProbeKeepsDegraded() async throws {
+        defer { cleanup() }
+        let (coordinator, healthStore, _) = try makeHealthCoordinator()
+        coordinator.handleCLIHealthTransition(to: .notLoggedIn)
+
+        await coordinator.applyRunProbeResult(.healthy)
+
+        #expect(healthStore.runHealth == .degraded(.passCLINotLoggedIn))
+    }
+
+    @Test("a started proxy keeps the CLI-derived state, otherwise reports ok", arguments: [
+        (PassCLIHealth.ok, ProxyHealthState.ok()),
+        (PassCLIHealth.notLoggedIn, ProxyHealthState.degraded(.passCLINotLoggedIn)),
+        (PassCLIHealth.failed(reason: "x"), ProxyHealthState.degraded(.passCLIFailed("x"))),
+    ])
+    func healthAfterStart(cli: PassCLIHealth, expected: ProxyHealthState) {
+        #expect(RunProxyCoordinator.healthAfterStart(cliHealth: cli) == expected)
     }
 }
 
@@ -216,6 +210,13 @@ struct RunProxyCoordinatorNextHealthTests {
     @Test("healthy probe preserves unreachable(.passCLIFailed)")
     func preservesPassCLIFailed() {
         let current = ProxyHealthState.unreachable(.passCLIFailed("Command is not logout there is no session"))
+        #expect(RunProxyCoordinator.nextRunHealth(onHealthyProbeGiven: current) == current)
+    }
+
+    @Test("healthy probe preserves CLI-derived degraded states", arguments: [
+        ProxyHealthState.degraded(.passCLINotLoggedIn), .degraded(.passCLIFailed("x")),
+    ])
+    func preservesDegradedCLIStates(current: ProxyHealthState) {
         #expect(RunProxyCoordinator.nextRunHealth(onHealthyProbeGiven: current) == current)
     }
 

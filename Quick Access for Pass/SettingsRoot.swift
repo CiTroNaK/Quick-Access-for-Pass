@@ -38,6 +38,8 @@ struct SettingsRoot: View {
             .environment(appDelegate.healthStore)
             .environment(appDelegate.passCLIStatusStore)
             .environment(\.databaseManager, appDelegate.databaseManager)
+            .environment(\.cachedSecretResolver, appDelegate.offlineSecretResolver)
+            .environment(\.runResolvedSecretsClearer, appDelegate)
             .environment(\.passCLIPATSettingsModel, appDelegate.passCLIPATSettingsModel)
             .environment(\.offlineModeCoordinator, appDelegate.offlineModeCoordinator)
             .task { @MainActor in

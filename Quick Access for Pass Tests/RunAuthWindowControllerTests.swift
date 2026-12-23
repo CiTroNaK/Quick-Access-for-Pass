@@ -15,8 +15,7 @@ struct RunAuthWindowControllerTests {
         let first = Task {
             await controller.authorize(
                 request: .init(profile: "fixture", command: ["git", "fetch"], pid: 100),
-                profileName: "Fixture", env: [:],
-                connection: .init(fd: -1, identity: .trustedHelper, pid: 100)
+                profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 100)
             )
         }
         var iterator = prompts.stream.makeAsyncIterator()
@@ -24,8 +23,7 @@ struct RunAuthWindowControllerTests {
         let second = Task {
             await controller.authorize(
                 request: .init(profile: "fixture", command: ["git", "push"], pid: 200),
-                profileName: "Fixture", env: [:],
-                connection: .init(fd: -1, identity: .trustedHelper, pid: 200)
+                profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 200)
             )
         }
         var identified = identities.stream.makeAsyncIterator()
@@ -51,7 +49,7 @@ struct RunAuthWindowControllerTests {
             dialogPresenter: { prompts.continuation.yield($0) })
         let first = Task {
             await controller.authorize(request: .init(profile: "fixture", command: ["git", "fetch"], pid: 100),
-                profileName: "Fixture", env: [:], connection: .init(fd: -1, identity: .trustedHelper, pid: 100))
+                profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 100))
         }
         var iterator = prompts.stream.makeAsyncIterator()
         let cancelledPrompt = try #require(await iterator.next())
@@ -59,7 +57,7 @@ struct RunAuthWindowControllerTests {
         #expect(await first.value.decision == .deny)
         let successor = Task {
             await controller.authorize(request: .init(profile: "fixture", command: ["git", "push"], pid: 200),
-                profileName: "Fixture", env: [:], connection: .init(fd: -1, identity: .trustedHelper, pid: 200))
+                profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 200))
         }
         var identified = identities.stream.makeAsyncIterator()
         while await identified.next() != 200 { }
@@ -85,7 +83,7 @@ struct RunAuthWindowControllerTests {
         )
         let connection = VerifiedConnection(fd: -1, identity: .trustedHelper, pid: 100)
         let request = RunProxyRequest(profile: "fixture", command: ["git", "fetch"], pid: 100)
-        let auth = Task { await controller.authorize(request: request, profileName: "Fixture", env: [:], connection: connection) }
+        let auth = Task { await controller.authorize(request: request, profileName: "Fixture", connection: connection) }
         var iterator = prompts.stream.makeAsyncIterator()
         let prompt = try #require(await iterator.next())
         let model = try #require(prompt.headerModel)
@@ -110,7 +108,7 @@ struct RunAuthWindowControllerTests {
         ) == nil)
         entry.isEnabled = false
         try fixture.store.update(entry)
-        #expect(await controller.authorize(request: request, profileName: "Fixture", env: [:], connection: connection).decision == .allow)
+        #expect(await controller.authorize(request: request, profileName: "Fixture", connection: connection).decision == .allow)
         #expect(headerCalls == 1)
         #expect(await fixture.provider.calls == 1)
         controller.cancelAll()
@@ -133,16 +131,14 @@ struct RunAuthWindowControllerTests {
             dialogPresenter: { prompts.continuation.yield($0) })
         let firstRequest = RunProxyRequest(profile: "fixture", command: ["git", "fetch"], pid: 100)
         let secondRequest = RunProxyRequest(profile: "fixture", command: ["git", outcome == "advance" ? "push" : "fetch"], pid: 200)
-        let first = Task { await controller.authorize(request: firstRequest, profileName: "Fixture", env: [:],
-            connection: .init(fd: -1, identity: .trustedHelper, pid: 100)) }
+        let first = Task { await controller.authorize(request: firstRequest, profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 100)) }
         var iterator = prompts.stream.makeAsyncIterator()
         let prompt = try #require(await iterator.next())
         let model = try #require(prompt.headerModel)
         #expect(model.presentation.name == "Herdr")
         let load = Task { await model.loadDetails() }
         await fixture.provider.started()
-        let second = Task { await controller.authorize(request: secondRequest, profileName: "Fixture", env: [:],
-            connection: .init(fd: -1, identity: .trustedHelper, pid: 200)) }
+        let second = Task { await controller.authorize(request: secondRequest, profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 200)) }
         var identified = identities.stream.makeAsyncIterator()
         while await identified.next() != 200 { }
         #expect(headers == 1)
@@ -180,8 +176,7 @@ struct RunAuthWindowControllerTests {
             dialogPresenter: { prompts.continuation.yield($0) })
         var iterator = prompts.stream.makeAsyncIterator()
         let request = RunProxyRequest(profile: "fixture", command: ["git", "fetch"], pid: 100)
-        let helper = Task { await controller.authorize(request: request, profileName: "Fixture", env: [:],
-            connection: .init(fd: -1, identity: .trustedHelper, pid: 100)) }
+        let helper = Task { await controller.authorize(request: request, profileName: "Fixture", connection: .init(fd: -1, identity: .trustedHelper, pid: 100)) }
         let prompt = try #require(await iterator.next())
         #expect(prompt.headerModel?.presentation.name == "Fixture App")
         #expect(prompt.headerModel?.detailsEligible == false)
@@ -190,8 +185,7 @@ struct RunAuthWindowControllerTests {
         #expect(try database.findValidRunDecision(
             appIdentifier: "com.fixture.Parent", identity: RunAuthorizationIdentity(prefix: "git fetch"), profileSlug: "fixture"
         ) != nil)
-        let signed = Task { await controller.authorize(request: request, profileName: "Fixture", env: [:],
-            connection: .init(fd: -1, identity: .signedApp(bundleID: "com.fixture.Signed", teamID: "FIXTURETEAM"), pid: 200)) }
+        let signed = Task { await controller.authorize(request: request, profileName: "Fixture", connection: .init(fd: -1, identity: .signedApp(bundleID: "com.fixture.Signed", teamID: "FIXTURETEAM"), pid: 200)) }
         let signedPrompt = try #require(await iterator.next())
         #expect(signedPrompt.headerModel?.presentation.name == "com.fixture.Signed")
         signedPrompt.onResult(true, .forever, RunAuthorizationIdentity(prefix: "git fetch"))
@@ -216,7 +210,7 @@ struct RunAuthWindowControllerTests {
             dialogPresenter: { _ in Issue.record("Unverified requester must not display") }
         )
         let connection = VerifiedConnection(fd: -1, identity: .unverified(pid: 100), pid: 100)
-        let result = await controller.authorize(request: .init(profile: "fixture", command: ["git"], pid: 100), profileName: "Fixture", env: [:], connection: connection)
+        let result = await controller.authorize(request: .init(profile: "fixture", command: ["git"], pid: 100), profileName: "Fixture", connection: connection)
         #expect(result.decision == .deny)
         #expect(identityCalls == 0)
         #expect(headerCalls == 0)

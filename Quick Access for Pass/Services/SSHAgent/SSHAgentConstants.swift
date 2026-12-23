@@ -4,9 +4,6 @@ nonisolated enum SSHAgentConstants {
     /// Default proxy socket path.
     static let defaultProxySocketPath = "~/.ssh/quick-access-agent.sock"
 
-    /// Default upstream (Pass CLI) socket path.
-    static let defaultUpstreamSocketPath = "~/.ssh/proton-pass-agent.sock"
-
     /// Maximum sun_path length in sockaddr_un (macOS). Paths must be shorter to fit a null terminator.
     static let maxSocketPathLength = 104
 

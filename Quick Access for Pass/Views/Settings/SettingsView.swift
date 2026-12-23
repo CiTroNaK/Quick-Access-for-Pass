@@ -21,7 +21,6 @@ struct SettingsView: View {
     @AppStorage(DefaultsKey.cliPath) var cliPath: String = ""
     @AppStorage(DefaultsKey.passCLISelection) var passCLISelection: String = PassCLISelectionPreference.auto.rawValue
     @AppStorage(DefaultsKey.sshProxyEnabled) var sshProxyEnabled: Bool = false
-    @AppStorage(DefaultsKey.sshUpstreamSocketPath) var sshUpstreamSocketPath: String = ""
     @AppStorage(DefaultsKey.runProxyEnabled) var runProxyEnabled: Bool = false
     @AppStorage(DefaultsKey.lockoutEnabled) var lockoutEnabled: Bool = false
     @AppStorage(DefaultsKey.lockoutTimeout) var lockoutTimeout: Double = LockoutTimeout.default.seconds
@@ -93,7 +92,6 @@ struct SettingsView: View {
                 selectedTab: selectedTab,
                 isSettingsWindowVisible: isSettingsWindowVisible,
                 sshProxyEnabled: $sshProxyEnabled,
-                sshUpstreamSocketPath: $sshUpstreamSocketPath,
                 runProxyEnabled: $runProxyEnabled
             )
             Tab("Integrations", systemImage: "puzzlepiece.extension", value: SettingsTab.integrations) {

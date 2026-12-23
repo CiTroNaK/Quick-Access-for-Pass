@@ -39,9 +39,9 @@ Quick Access for Pass is a macOS menu-bar app that provides quick access to Prot
 
 `AppDelegate` is intentionally a thin composition root. Cross-cutting orchestration lives in three main `@MainActor` coordinators:
 
-- `SyncCoordinator` — background sync timer, refresh, cache reset
-- `SSHProxyCoordinator` — SSH proxy + daemon lifecycle, vault filtering, health recovery
-- `RunProxyCoordinator` — Run proxy lifecycle, secret resolution, auth decisions, health recovery
+- `SyncCoordinator` — background sync timer, refresh, cache reset; a successful sync also retries pending Run mapping migration
+- `SSHProxyCoordinator` — built-in SSH agent lifecycle, vault filtering, key cache revocation, health recovery
+- `RunProxyCoordinator` — Run proxy lifecycle, in-app mapping resolution, auth decisions, health recovery
 
 A separate `HealthCheckCoordinator` owns the probe schedule for Pass CLI, SSH, and Run.
 
@@ -51,7 +51,8 @@ AppDelegate composes one `PassCLISessionMutationGate` for browser login/repair, 
 
 Swift 6 strict concurrency is enforced throughout. Preserve actor and `@MainActor` boundaries.
 
-- **Actors** for shared mutable state: `PassCLIService`, `SSHAgentProxy`, `SSHAgentDaemonManager`, `RunProxy`
+- **Actors** for shared mutable state: `PassCLIService`, `SSHAgentProxy`, `SSHAgentKeyCache`, `RunProxy`
+- **`RevocationEpoch`** is one app-wide, lock-protected counter shared by the SSH key cache and Run's resolved values. Revoking is synchronous, so entries are unusable before their asynchronous cleanup runs
 - **`@MainActor`** for UI and orchestration: `AppDelegate`, `QuickAccessViewModel`, `ClipboardManager`, `HotkeyManager`, `SyncCoordinator`, `SSHProxyCoordinator`, `RunProxyCoordinator`, auth window controllers, health stores/coordinator
 - **All models are `Sendable`** and intentionally cross actor boundaries as value types
 - **`CheckedContinuation`** bridges blocking process/socket work into async/await in `CLIRunner`, `SSHAgentProxy`, and `RunProxy`
@@ -77,12 +78,12 @@ If you add shared mutable state, prefer an actor or isolate it to `@MainActor` i
 
 ### SSH Agent Proxy
 
-`SSHAgentProxy` listens on `~/.ssh/quick-access-agent.sock` and proxies to the Pass CLI daemon at `~/.ssh/proton-pass-agent.sock`.
+`SSHAgentProxy` listens on `~/.ssh/quick-access-agent.sock` and answers in-process through `SSHAgentResponder`. There is no `pass-cli ssh-agent` daemon or upstream socket; `LegacySSHDaemonCleanup` stops a daemon an earlier version managed, once.
 
 Key behaviors:
 
-1. `REQUEST_IDENTITIES` is forwarded through transparently
-2. `SIGN_REQUEST` is intercepted
+1. `REQUEST_IDENTITIES` lists active SSH key items with a supported, synced `items.sshPublicKey`, limited by the vault filter, without authorization or Pass CLI. Add, remove, lock and extension requests fail
+2. `SIGN_REQUEST` is refused before any prompt when the key cannot be used now (not cached, no usable offline copy and Pass CLI not OK). After authorization, `LiveSSHAgentKeyProvider` takes a cached key, an authorized usable snapshot or `pass-cli item view`, requires the parsed key to match the listed public key, and signs inside the item's release check. Parsing and bcrypt-pbkdf run off the cooperative pool. Passphrases come only from the item's extra fields. `SSHAgentKeyCache` keeps keys read from Pass CLI and passphrase-protected offline keys, never unencrypted offline keys
 3. `ProcessIdentifier` resolves the requesting PID, app, host, and BatchMode metadata
 4. BatchMode probes are denied by default and handled through `SSHBatchModeNotifier`, with decisions persisted per fingerprint + host
 5. `SSHAuthWindowController` applies:
@@ -98,12 +99,12 @@ Key behaviors:
 
 1. `qa-run` sends a length-prefixed JSON `RunProxyRequest`
 2. `PeerVerifier` rejects unverified peers — only signed apps and the trusted `qa-run` helper are accepted
-3. `RunProxyCoordinator` resolves `pass://` URIs through `pass-cli run --env-file ... -- qa-env-export ...`
-4. The bundled `qa-env-export` helper writes only approved environment variables to a private FIFO channel, avoiding stdout/stderr masking and local secret persistence
-5. Resolved secrets are cached in memory per profile using the profile `cacheDuration`
+3. `RunProxyCoordinator` resolves mappings itself through `RunMappingResolver`; there is no `pass-cli run` or export helper. Mappings are bound to vault ID, item ID and field (`RunItemField`). Before any read, synced metadata must list the item as `Active` in the bound vault; a trashed, deleted, unsynced or moved item reports `needsRepicking` with no offline lookup or Pass CLI call. The same set-based check covers variables reused from the profile cache, and a failure drops the profile's cache entry. Each item is read once: authorized usable snapshot, otherwise `pass-cli item view` when Pass CLI is OK. Every bound field is checked before the prompt; values are released only after approval, under the revocation epoch and inside each snapshot's release check. Any failure returns no environment, and `RunProxyResponse.message` names only the variable and a fixed category, which `qa-run` prints
+4. `RunMappingMigrator` binds older `pass://` mappings at launch and after each successful sync. Rows are `bound`, `literal`, `pending` (vault or item not synced; retried) or `needsRepick` (never bound automatically)
+5. Values read through Pass CLI are cached in memory per profile for the profile `cacheDuration`, stamped with the revocation epoch and the mappings they came from. Values from offline copies and one-time codes are never cached; a code is computed again for each request, which may read its item again. A one-time code field's URI output may be cached
 6. `RunAuthWindowController` authorizes by app identity + scope + profile, defaulting to exact ordered received argv (including executable, flags, values, and argument boundaries). Users may select explicit broader prefixes; existing broad decisions are retained. Exact scope binds neither working directory/environment nor executable contents, and version commands are not automatically approved.
 7. Exact matching uses the unchanged full versioned SHA256 identity; persistent Run decisions store the natural full command text only in the encrypted authorization table. Caller-supplied arguments may contain tokens or passwords: document this narrowly authorized persistence and never claim redaction or secret-free command metadata. Never persist resolved profile environment variables, fetched Pass secrets, or offline snapshots as command text; never publicly log arbitrary arguments or full command text. Settings shows the stored command text and localized exact/prefix/unknown type; IDs and matching identity remain independent of display labels.
-8. Approvals and denials retain existing durations and the 10-second burst cache even for Do Not Remember. Exact-before-prefix lookup spans session and persistent tiers; session wins only within the same scope. An initial cached denial prevents resolution; queued rechecks prevent release, not earlier resolution or already-released values.
+8. Approvals and denials retain existing durations and the 10-second burst cache even for Do Not Remember. Exact-before-prefix lookup spans session and persistent tiers; session wins only within the same scope. An initial cached denial prevents resolution; queued rechecks prevent release, not earlier resolution or already-released values. After approval, a lock that leaves the app locked denies. Only when the sole revocation since the pre-prompt token is the inactivity-expiry observation (`AppDelegate.inactivityRevocationEpoch` equals the token plus one, typically recorded by the approval's own Touch ID success) is the unchanged profile re-prepared once under a fresh token, without a second prompt; any other revocation during the prompt (force or Mac lock, sleep, logout, Pass CLI logged out, profile save, or several revocations) denies even though Touch ID success unlocks. Nothing is released under the stale token.
 9. Allowed responses return environment variables for client-side injection
 
 ## Shared requester presentation
@@ -124,6 +125,7 @@ A shared `ProxyHealthStore` and `PassCLIStatusStore` drive the status rows in Se
 - SSH health uses `SSHProxyProbe.listIdentities(at:)`
 - Run health uses `RunProxyProbe.ping(at:)`
 - Pass CLI login/version/identity uses `PassCLISanityCheck`
+- A logged-out or failing Pass CLI marks SSH and Run degraded, not unreachable, because offline copies still work; a healthy socket probe does not clear that state. An agent with no listed keys reports "no keys available" without consuming recovery attempts
 - Recovery uses `AutoHealStateMachine` with a two-strike policy, 120-second cooldown, and wake-aware behavior
 - Wake handling is coordinated via `WakeObserver` / `WakeHandler`
 
@@ -158,8 +160,10 @@ Views follow VoiceOver and Voice Control patterns throughout:
 These are core constraints, not implementation details:
 
 - **Ordinary database tables do not store fetched Pass item content** — sync may temporarily load full item content from `pass-cli` to derive metadata, and live ordinary actions fetch current values on demand; authorized Offline Mode actions prefer selected usable snapshots without a live probe. The narrow separate exception is caller-supplied Run command text in the encrypted authorization table for readable remembered decisions; such arguments may contain credentials, as documented in `SECURITY.md`.
-- **Offline Mode is the only approved persisted-secret exception for fetched Pass item content** — users may explicitly select an individual item or a whole vault (including future items after successful sync); item exclusions and manual selections are retained according to policy. Full snapshots may be stored only in the unified database's encrypted `offlineSnapshots` table, after operation-scoped encryption. Do not write offline secrets to ordinary tables, UserDefaults, logs, diagnostics, UI state, FTS, App Group files, or proxy paths; do not create a second offline database or legacy reader
-- **Offline snapshot key material is device-bound** — its distinct snapshot cipher key uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; the cipher/key is operation-scoped while the SQLCipher connection passphrase is connection-lifetime. Purge/removal retains keys; maintenance never reads or deletes them. Offline snapshots must stay excluded from SSH and Run proxies and may serve only ordinary host copy/Large Type actions or the existing verified host-broker System AutoFill password/TOTP request
+- **Offline Mode is the only approved persisted-secret exception for fetched Pass item content** — users may explicitly select an individual item or a whole vault (including future items after successful sync); item exclusions and manual selections are retained according to policy. Full snapshots may be stored only in the unified database's encrypted `offlineSnapshots` table, after operation-scoped encryption. Do not write offline secrets to ordinary tables, UserDefaults, logs, diagnostics, UI state, FTS, App Group files, or any persisted proxy state; do not create a second offline database or legacy reader
+- **Offline snapshot key material is device-bound** — its distinct snapshot cipher key uses `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; the cipher/key is operation-scoped while the SQLCipher connection passphrase is connection-lifetime. Purge/removal retains keys; maintenance never reads or deletes them. Offline snapshots may serve only ordinary host copy/Large Type actions, the existing verified host-broker System AutoFill password/TOTP request, SSH signing after authorization, inside the snapshot's release check (the client receives only a signature), and Run resolution (items are prepared before the prompt; values are released only after approval, inside the snapshot's release check)
+- **SSH and Run secrets in memory** — keys obtained from Pass CLI and unlocked passphrase-protected keys from offline copies may stay in memory until revocation, with no timer. A synchronous revocation epoch, checked at every use, enforces revocation so in-flight work cannot re-cache or release after it. Triggers: Quick Access lock (forced or inactivity), Mac lock or sleep, logout and login/reset flows, any other transient-access revocation, Pass CLI health turning logged out or unreadable, SSH proxy stop or vault-filter change, Run profile/mapping save or Run proxy stop, and termination. The epoch is shared, so each trigger revokes both SSH keys and Run values. Inactivity auto-lock has no event and takes effect when next observed, at the next use. A successful sync evicts keys whose item changed, was deleted or is filtered out, and offline item removal, vault/folder deselection or purge evicts every key from an offline copy (`SSHAgentKeyCache.prune(keeping:)`, `removeOfflineEntries()`). Eviction only limits how long key material stays in memory; the epoch and per-use listing and release checks remain the correctness mechanism, and sync pruning never drops a key whose item is unchanged (an evicted offline key is unlocked again from a usable copy on its next use). Run's cached Pass CLI values are revoked by the same epoch and still expire by the profile cache duration; values from offline copies and one-time codes are never cached. Unencrypted keys with an offline copy are not kept. Wiping is best effort: CryptoKit keys, `SecKey` and Swift copies cannot be guaranteed zeroed
+- **Run error text** — an error sent to the `qa-run` client may contain only the environment variable name and a fixed category, never item titles, vault or field names, reference text, values, or CLI output
 - **Database encryption** uses GRDB/SQLCipher with a 256-bit passphrase from Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). The unified file and known sidecars are owner-only and backup-excluded, including local Run profiles and remembered decisions; backup exclusion is guidance, not a portable backup/restore or secure-erasure guarantee
 - **Socket permissions are strict** (`0600`), and socket directories are owner-only
 - **Run proxy peer verification is mandatory** — reject unverified local clients
@@ -264,7 +268,7 @@ policy and performs no offline-content conversion or ordinary-data wipe.
 
 ## Database Schema
 
-`DatabaseManager` currently defines **18 migrations**:
+`DatabaseManager` currently defines **20 migrations**:
 
 - **v1**
   - `vaults`
@@ -332,6 +336,14 @@ policy and performs no offline-content conversion or ordinary-data wipe.
   - adds nullable non-secret `passLastUsedAt` to `items`: Pass CLI 2.7.1+ account-wide `last_use_time`; existing rows stay unknown until the next sync
   - it is usage, not source metadata: a change rewrites only that column and never advances offline metadata generations or refreshes snapshots. `CLIItem` decodes it outside `CodingKeys`, so it never enters encrypted snapshots, shape validation, or list/view agreement
   - display only: item details show the newer of `lastUsedAt` and `passLastUsedAt` as **Last used**; search ranking stays `useCount`, FTS rank, then title
+- **v19**
+  - adds nullable non-secret `sshPublicKey` and `sshKeySupported` (default false) to `items`, derived during sync from the OpenSSH private key header, the item's `public_key` text or an unencrypted RSA PEM key; no passphrase is used
+  - it is usage-like, not source metadata: a change rewrites only these columns and never advances offline metadata generations or refreshes snapshots
+  - existing rows stay unknown until the next sync
+- **v20**
+  - adds `state`, `vaultId`, `itemId`, `fieldJSON` and `totpOutput` to `runProfileEnvMappings` for bindings to stable item identity
+  - existing rows become `pending` when the text contains `pass://` (ASCII case ignored), otherwise `literal`; the original text is kept, and binding happens afterwards in `RunMappingMigrator`, not in the migration
+  - changes no other rows and reads no snapshot payloads or keys
 
 ### Offline Mode Documentation Verification Checklist
 
@@ -341,8 +353,8 @@ Before changing Offline Mode documentation, confirm it states all of the followi
 - Full secrets are stored only in the dedicated encrypted `offlineSnapshots` table in the host-only unified database, protected by a device-bound key.
 - Authorized usable cached content is preferred without a live request or connectivity probe. Sync refreshes cached values; without a usable cached copy, Quick Access uses Pass CLI.
 - Settings lists and removes selected items and can purge all offline data.
-- Offline cache data is excluded from SSH and Run proxies.
-- Ordinary host copy and Large Type prefer an authorized usable selected snapshot; the only external integration is the existing verified host-broker System AutoFill password/TOTP request. The extension never receives cache access or fallback diagnostics.
+- SSH and Run may use an authorized usable snapshot only after their own authorization: SSH clients receive only a signature; Run prepares items before the prompt and releases values only after approval, inside the snapshot's release check.
+- Ordinary host copy and Large Type prefer an authorized usable selected snapshot; apart from SSH and Run, the only external integration is the existing verified host-broker System AutoFill password/TOTP request. The extension never receives cache access or fallback diagnostics.
 - Maintenance requests a bounded out-of-transaction WAL checkpoint after committed offline deletion. It reduces active-file remnants but does not promise secure erase, cryptographic shredding, APFS/manual-backup removal, or forced-termination cleanup.
 
 When changing schema:
@@ -378,8 +390,7 @@ Quick Access for Pass/
 │   ├── ViewModels/
 │   └── Views/
 ├── Quick Access for Pass Tests/
-├── qa-run/
-└── qa-env-export/
+└── qa-run/
 ```
 
 ## Development Guidelines

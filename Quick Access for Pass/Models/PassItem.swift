@@ -20,6 +20,11 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
     /// Account-wide last use reported by Pass CLI 2.7.1+. Usage, not source metadata:
     /// it never dirties offline snapshots.
     var passLastUsedAt: Date?
+    /// SSH key items only: the public key in SSH wire format, which the built-in SSH agent lists.
+    /// Public, so it is ordinary metadata; it never dirties offline snapshots.
+    var sshPublicKey: Data?
+    /// Whether the built-in SSH agent can sign with this item's key. Never dirties offline snapshots.
+    var sshKeySupported: Bool
 
     /// Ordered list of bottom-group field identifiers (built-in type-specific +
     /// custom/extra) that were non-empty the last time the item was synced from
@@ -34,6 +39,7 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
     enum CodingKeys: String, CodingKey {
         case id, vaultId, title, itemType, subtitle, url, hasTOTP, state
         case createTime, modifyTime, useCount, lastUsedAt, passLastUsedAt
+        case sshPublicKey, sshKeySupported
         case fieldKeys = "fieldKeysJSON"
     }
 
@@ -43,6 +49,8 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         createTime: Date, modifyTime: Date,
         useCount: Int, lastUsedAt: Date?,
         passLastUsedAt: Date? = nil,
+        sshPublicKey: Data? = nil,
+        sshKeySupported: Bool = false,
         fieldKeys: [FieldKey] = []
     ) {
         self.id = id
@@ -58,6 +66,8 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         self.useCount = useCount
         self.lastUsedAt = lastUsedAt
         self.passLastUsedAt = passLastUsedAt
+        self.sshPublicKey = sshPublicKey
+        self.sshKeySupported = sshKeySupported
         self.fieldKeys = fieldKeys
     }
 
@@ -78,6 +88,8 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         self.lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
         // Projections that do not select the column decode as unknown.
         self.passLastUsedAt = try container.decodeIfPresent(Date.self, forKey: .passLastUsedAt)
+        self.sshPublicKey = try container.decodeIfPresent(Data.self, forKey: .sshPublicKey)
+        self.sshKeySupported = try container.decodeIfPresent(Bool.self, forKey: .sshKeySupported) ?? false
 
         let itemID = self.id
         let json = try container.decodeIfPresent(String.self, forKey: .fieldKeys) ?? "[]"
@@ -106,6 +118,8 @@ nonisolated struct PassItem: Codable, Sendable, FetchableRecord, PersistableReco
         try container.encode(useCount, forKey: .useCount)
         try container.encodeIfPresent(lastUsedAt, forKey: .lastUsedAt)
         try container.encode(passLastUsedAt, forKey: .passLastUsedAt)
+        try container.encode(sshPublicKey, forKey: .sshPublicKey)
+        try container.encode(sshKeySupported, forKey: .sshKeySupported)
 
         let data: Data
         do {
@@ -132,6 +146,7 @@ extension PassItem {
         let derivedSubtitle: String
         let derivedURL: String?
         let derivedHasTOTP: Bool
+        var sshKey: (publicKey: Data?, isSupported: Bool) = (nil, false)
         switch content {
         case .login(let login):
             derivedSubtitle = login.username.isEmpty ? login.email : login.username
@@ -149,7 +164,12 @@ extension PassItem {
             derivedSubtitle = wifi.ssid
             derivedURL = nil
             derivedHasTOTP = false
-        case .alias, .sshKey, .note, .custom:
+        case .sshKey(let key):
+            sshKey = SSHKeySupport.classify(key)
+            derivedSubtitle = ""
+            derivedURL = nil
+            derivedHasTOTP = false
+        case .alias, .note, .custom:
             derivedSubtitle = ""
             derivedURL = nil
             derivedHasTOTP = false
@@ -169,6 +189,8 @@ extension PassItem {
             useCount: 0,
             lastUsedAt: nil,
             passLastUsedAt: cliItem.lastUseTime.flatMap(OfflineSourceModificationTime.parse),
+            sshPublicKey: sshKey.publicKey,
+            sshKeySupported: sshKey.isSupported,
             fieldKeys: bottom
         )
     }

@@ -180,6 +180,7 @@ struct DatabaseManagerMigrationV11Tests {
                 CREATE TABLE runProfiles (id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL, createdAt DATETIME NOT NULL, cacheDuration TEXT NOT NULL);
                 CREATE TABLE sshAuthDecisions (appIdentifier TEXT NOT NULL, keyFingerprint TEXT NOT NULL, expiresAt DATETIME, appTeamID TEXT);
                 CREATE TABLE runAuthDecisions (appIdentifier TEXT NOT NULL, subcommand TEXT NOT NULL, profileSlug TEXT NOT NULL, expiresAt DATETIME, appTeamID TEXT);
+                CREATE TABLE runProfileEnvMappings (id INTEGER PRIMARY KEY, profileId INTEGER NOT NULL, envVariable TEXT NOT NULL, secretReference TEXT NOT NULL);
                 CREATE TABLE grdb_migrations (identifier TEXT PRIMARY KEY);
                 """)
             for version in 1...10 {

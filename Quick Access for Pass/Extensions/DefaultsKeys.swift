@@ -23,7 +23,6 @@ nonisolated enum DefaultsKey {
     static let passCLISelection = "passCLISelection"
     static let selectedSettingsTab = "selectedSettingsTab"
     static let sshProxyEnabled = "sshProxyEnabled"
-    static let sshUpstreamSocketPath = "sshUpstreamSocketPath"
     static let sshVaultFilter = "sshVaultFilter"
     static let sshShowCommandApps = "sshShowCommandApps"
     static let runProxyEnabled = "runProxyEnabled"

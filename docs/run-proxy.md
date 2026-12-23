@@ -7,9 +7,16 @@ Use Run Proxy to start a command with environment variables resolved from Proton
 1. Open **Settings → Run**.
 2. Enable **Enable run proxy**.
 3. Create a profile, such as `github-cli`.
-4. Add the environment-variable mappings required by the command.
+4. Click **Add from Pass…**, search your synced items, then choose an item and one of its fields.
+5. Enter the environment variable name the command expects, and save the profile.
 
-For example, map `GH_TOKEN` to a reference such as `pass://GitHub/token`. Replace that placeholder with your actual reference. Install the GitHub CLI separately.
+For example, map `GH_TOKEN` to the token field of your GitHub item. Install the GitHub CLI separately.
+
+The picker shows field names, never values, and marks items that have an offline copy. A one-time code field offers **Code** (the current code) or **URI** (the `otpauth://` URI). A mapping stays bound when you rename the vault or item. After renaming a custom field, or after moving the item to trash or to another vault, pick it again.
+
+### Mappings from earlier versions
+
+Typed `pass://` references are converted to bound mappings at launch and after each sync. A row showing **Waiting for sync** has a vault or item that is not synced yet and is retried. A row showing **Needs re-picking** matched no single item and field: click **Pick…**. The original reference stays visible. A profile with either kind of row does not run.
 
 ## Run a command interactively
 
@@ -32,7 +39,7 @@ alias gh='qa-run --profile github-cli -- gh'
 gh auth status
 ```
 
-Authorize the request when Quick Access prompts. Resolved values travel through a private FIFO and process environments, not persistent secret files. Remembered command text can contain credentials supplied in arguments. See the [Run Proxy reference](run-proxy-reference.md#stored-command-text) before remembering commands with sensitive arguments.
+Authorize the request when Quick Access prompts. Quick Access reads the mapped items before the prompt and releases values only after approval. Values travel over the local owner-only socket into the command's environment, not through secret files. With an offline copy of every mapped item, this works without Pass CLI. Remembered command text can contain credentials supplied in arguments. See the [Run Proxy reference](run-proxy-reference.md#stored-command-text) before remembering commands with sensitive arguments.
 
 ## Run from a script or noninteractive shell
 
@@ -129,7 +136,7 @@ Another broad decision or a live burst-cache entry can still apply after removal
 
 ## Adjust caching and requester display
 
-Set a profile's cache duration in **Settings → Run** to control its in-memory resolved-secret cache. The cache is separate from approval and denial decisions. It never uses offline snapshots.
+Set a profile's cache duration in **Settings → Run** to control its in-memory resolved-secret cache. The cache holds only values read through Pass CLI; offline copies are read again for each request, and one-time codes are computed again for each request. Locking, sleep, logout, saving a profile and similar events clear it early. The cache is separate from approval and denial decisions.
 
 Use **Settings → Integrations** for terminal names and Herdr pane details. Those labels are untrusted display context and do not change identity, command scope, or profile scope. See [Terminal-host context](terminal-hosts.md).
 
@@ -138,9 +145,18 @@ Use **Settings → Integrations** for terminal names and Herdr pane details. Tho
 1. Confirm **Enable run proxy** is on.
 2. Confirm the alias or wrapper uses the installed app's `Contents/Helpers/qa-run`.
 3. Check the Run status row in Settings.
-4. Confirm the profile exists and its mappings use the intended references.
+4. Confirm the profile exists and its mappings use the intended items and fields.
 5. Review remembered denials if the command is blocked.
 
-If a variable is missing, review its mapping and confirm the reference resolves through Proton Pass. Do not paste its resolved value into a support report.
+`qa-run` names the variable that failed and one of four reasons:
+
+| Message | What to do |
+| --- | --- |
+| needs re-picking | Edit the profile and pick the item and field again |
+| unavailable | Sign in to Pass CLI, or keep the item offline |
+| field is missing | Pick a field that exists on the item |
+| defined more than once | Edit the profile and remove or rename the extra row; profiles from earlier versions can map one name twice |
+
+No partial environment is returned. Do not paste resolved values into a support report.
 
 The [Run Proxy reference](run-proxy-reference.md) describes peer verification, storage, and authorization. The [security policy](../SECURITY.md#run-proxy-authorization-boundary) defines the limits.

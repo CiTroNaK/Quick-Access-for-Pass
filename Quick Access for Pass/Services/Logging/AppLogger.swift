@@ -13,7 +13,6 @@ nonisolated enum AppLogger {
     private static let subsystem = "codes.petr.quick-access-for-pass"
 
     static let sshProxy = Logger(subsystem: subsystem, category: "ssh-proxy")
-    static let sshDaemon = Logger(subsystem: subsystem, category: "ssh-daemon")
     static let runProxy = Logger(subsystem: subsystem, category: "run-proxy")
     static let coordinator = Logger(subsystem: subsystem, category: "coordinator")
     static let probe = Logger(subsystem: subsystem, category: "probe")

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @ObservationIgnored var viewModel: QuickAccessViewModel?
     /// Shared by every host secret release path so lifecycle revocation has one authority.
     @ObservationIgnored let secretReleaseGuard = SecretReleaseGuard()
+    @ObservationIgnored let revocationEpoch = RevocationEpoch()
 
     @ObservationIgnored private(set) var cliService: PassCLIService?
     // Observed: SwiftUI Settings scene body evaluates eagerly at app init,
@@ -34,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @ObservationIgnored var offlineModeService: OfflineModeService?
     @ObservationIgnored var offlineStorageMaintenance: OfflineStorageMaintenance?
     @ObservationIgnored var offlineModeCoordinator: OfflineModeCoordinator?
-    @ObservationIgnored var offlineSecretResolver: OfflineSecretResolver?
+    var offlineSecretResolver: OfflineSecretResolver?
 
     @ObservationIgnored private var toastController: ToastWindowController?
     @ObservationIgnored private var refreshObserver: Any?
@@ -91,6 +92,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var isForceLocked = false
     var lastAuthenticatedAt: Date?
     var lastActivityAt: Date?
+    /// The inactivity-lock expiry whose observation already revoked the epoch.
+    @ObservationIgnored var revokedInactivityExpiry: Date?
+    /// The epoch the latest inactivity-expiry observation revoked to. Not authorization by itself.
+    @ObservationIgnored var inactivityRevocationEpoch: UInt64?
     var panelPresentationNonce = UUID()
     /// Bumped by `scheduleAutoUnlockIfNeeded()` on each fresh locked
     /// presentation. Observed by `LockedView.task(id:)` to drive auto-unlock.
@@ -163,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ignore SIGPIPE so writes to a closed socket peer return EPIPE instead
-        // of killing the process. Proxy code already catches EPIPE via failureSignal.
+        // of killing the process. Proxy code already treats EPIPE as a failed write.
         signal(SIGPIPE, SIG_IGN)
 
         guard ProcessInfo.processInfo.environment["XCTestBundlePath"] == nil else { return }
@@ -234,6 +239,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Revokes only transient host-owned secret presentation. It intentionally
     /// does not promise to retract values that were already released.
     func revokeTransientSecretAccess() {
+        revocationEpoch.revoke()
+        sshCoordinator?.wipeKeyCache()
+        // Revokes the epoch again (harmless); it also cancels Run preparations and drops cached values.
+        runCoordinator?.clearResolvedSecrets()
         secretReleaseGuard.revoke()
         autoFillBrokerCoordinator?.clearRecentPasswordSelection()
         viewModel?.cancelSecretActions()
@@ -404,6 +413,10 @@ private extension AppDelegate {
                 },
                 folderFeatureGate: cliService.folderFeatureGate
             )
+        }
+        // Keys unlocked from a removed copy leave memory now, not at their next use.
+        offlineModeCoordinator?.onOfflineCopiesRemoved = { [weak self] in
+            await self?.sshCoordinator?.removeOfflineKeys()
         }
         self.offlineModeCoordinator = offlineModeCoordinator
         offlineModeCoordinator?.startObservation()

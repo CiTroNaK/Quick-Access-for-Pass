@@ -7,21 +7,25 @@ nonisolated enum SSHAuthorizationResult: Sendable {
 }
 
 typealias SSHAuthorizationHandler = @Sendable (Data, VerifiedConnection) async -> SSHAuthorizationResult
+/// Answers one already-authorized agent request in-process (see `SSHAgentResponder`).
+typealias SSHAgentRequestResponder = @Sendable (SSHAgentMessage) async -> SSHAgentMessage
 
 nonisolated struct SSHAgentProxyLifecycleTesting: Sendable {
     nonisolated enum CloseReason: Sendable {
-        case peerUnavailable, upstreamSocketFailed, upstreamConnectFailed
-        case clientReadFailed, upstreamWriteFailed, upstreamReadFailed, clientWriteFailed
+        case peerUnavailable, clientReadFailed, clientWriteFailed
     }
     nonisolated enum Event: Sendable {
         case accepted, verificationCompleted(peerAvailable: Bool), clientLoopEntered
-        case upstreamSocketFailed(errorNumber: Int32), upstreamConnectFailed(errorNumber: Int32)
-        case upstreamConnected, clientRequestRead(SSHAgentMessage.ReadObservation)
+        case clientRequestRead(SSHAgentMessage.ReadObservation), responseFinished(timedOut: Bool)
         case clientReadCompleted(isSignRequest: Bool), clientReadFailed
         case authorizationEntered, authorizationCompleted(allowed: Bool), authorizationWaitFinished(timedOut: Bool)
         case denialWriteFinished(succeeded: Bool), stopRequested, closed(CloseReason)
     }
     let observe: @Sendable (Event) -> Void
+    /// Bound on waiting for a sign request's authorization; tests shorten it.
+    var authorizationTimeout: DispatchTimeInterval = SSHAgentProxy.authorizationTimeout
+    /// Bound on waiting for an in-process response; tests shorten it.
+    var responseTimeout: DispatchTimeInterval = SSHAgentProxy.responseTimeout
 }
 
 actor SSHAgentProxy {
@@ -31,17 +35,15 @@ actor SSHAgentProxy {
 
     private struct AcceptContext {
         let verifier: @Sendable (Int32) -> VerifiedConnection
-        let upstreamPath: String
+        let responder: SSHAgentRequestResponder
         let authorizationHandler: SSHAuthorizationHandler
-        let failureSignal: @Sendable (SSHClientLoopFailure) -> Void
         let activeClientFDs: OSAllocatedUnfairLock<Set<Int32>>
         let lifecycleTesting: LifecycleTesting?
     }
 
     private let listenPath: String
-    private let upstreamPath: String
+    private let responder: SSHAgentRequestResponder
     private let authorizationHandler: SSHAuthorizationHandler
-    private let failureSignal: @Sendable (SSHClientLoopFailure) -> Void
     private let verifier: @Sendable (Int32) -> VerifiedConnection
     private let lifecycleTesting: LifecycleTesting?
     private nonisolated let activeClientFDs = OSAllocatedUnfairLock(initialState: Set<Int32>())
@@ -50,16 +52,14 @@ actor SSHAgentProxy {
 
     init(
         listenPath: String,
-        upstreamPath: String,
+        responder: @escaping SSHAgentRequestResponder,
         authorizationHandler: @escaping SSHAuthorizationHandler,
-        failureSignal: @escaping @Sendable (SSHClientLoopFailure) -> Void,
         verifier: @escaping @Sendable (Int32) -> VerifiedConnection = PeerVerifier.verify,
         lifecycleTesting: LifecycleTesting? = nil
     ) {
         self.listenPath = listenPath
-        self.upstreamPath = upstreamPath
+        self.responder = responder
         self.authorizationHandler = authorizationHandler
-        self.failureSignal = failureSignal
         self.verifier = verifier
         self.lifecycleTesting = lifecycleTesting
     }
@@ -68,24 +68,15 @@ actor SSHAgentProxy {
         guard listenPath.utf8.count < SSHAgentConstants.maxSocketPathLength else {
             throw SSHAgentError.socketPathTooLong(listenPath)
         }
-        guard upstreamPath.utf8.count < SSHAgentConstants.maxSocketPathLength else {
-            throw SSHAgentError.socketPathTooLong(upstreamPath)
-        }
 
         let fd = try createListeningSocket()
         serverFd = fd
 
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
-        let capturedVerifier = verifier
-        let capturedUpstreamPath = upstreamPath
-        let capturedHandler = authorizationHandler
-        let capturedFailureSignal = failureSignal
-
         let acceptContext = AcceptContext(
-            verifier: capturedVerifier,
-            upstreamPath: capturedUpstreamPath,
-            authorizationHandler: capturedHandler,
-            failureSignal: capturedFailureSignal,
+            verifier: verifier,
+            responder: responder,
+            authorizationHandler: authorizationHandler,
             activeClientFDs: activeClientFDs,
             lifecycleTesting: lifecycleTesting
         )
@@ -185,9 +176,8 @@ actor SSHAgentProxy {
         Task.detached { [activeClientFDs = context.activeClientFDs] in
             await Self.handleClient(
                 connection: connection,
-                upstreamPath: context.upstreamPath,
+                responder: context.responder,
                 authorizationHandler: context.authorizationHandler,
-                failureSignal: context.failureSignal,
                 lifecycleTesting: context.lifecycleTesting
             )
             _ = activeClientFDs.withLock { $0.remove(connection.fd) }
@@ -196,9 +186,8 @@ actor SSHAgentProxy {
 
     private static func handleClient(
         connection: VerifiedConnection,
-        upstreamPath: String,
+        responder: @escaping SSHAgentRequestResponder,
         authorizationHandler: @escaping SSHAuthorizationHandler,
-        failureSignal: @escaping @Sendable (SSHClientLoopFailure) -> Void,
         lifecycleTesting: LifecycleTesting?
     ) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -206,8 +195,8 @@ actor SSHAgentProxy {
                 Self.runClientLoop(
                     connection: connection,
                     context: ClientLoopContext(
-                        upstreamPath: upstreamPath, authorizationHandler: authorizationHandler,
-                        failureSignal: failureSignal, lifecycleTesting: lifecycleTesting
+                        responder: responder, authorizationHandler: authorizationHandler,
+                        lifecycleTesting: lifecycleTesting
                     ),
                     completion: { continuation.resume() }
                 )
@@ -219,21 +208,44 @@ actor SSHAgentProxy {
 
 private extension SSHAgentProxy {
     struct ClientLoopContext: Sendable {
-        let upstreamPath: String
+        let responder: SSHAgentRequestResponder
         let authorizationHandler: SSHAuthorizationHandler
-        let failureSignal: @Sendable (SSHClientLoopFailure) -> Void
         let lifecycleTesting: LifecycleTesting?
     }
 
-    // swiftlint:disable:next function_body_length cyclomatic_complexity
+    /// Bounds waiting for the user to authorize a sign request.
+    nonisolated static let authorizationTimeout: DispatchTimeInterval = .seconds(60)
+
+    /// Bounds one in-process response. Signing may read the key through Pass CLI, whose own
+    /// timeout is shorter; this only guarantees the client is never left waiting.
+    nonisolated static let responseTimeout: DispatchTimeInterval = .seconds(90)
+
+    /// Runs `operation` on a detached task and waits for it on this blocking client thread.
+    /// On timeout the task is cancelled, `fallback` is returned, and a late result is discarded.
+    static func awaitBlocking<Value: Sendable>(
+        timeout: DispatchTimeInterval, fallback: Value, operation: @escaping @Sendable () async -> Value
+    ) -> (value: Value, timedOut: Bool) {
+        let semaphore = DispatchSemaphore(value: 0)
+        let box = FinalizableBox<Value>(initial: fallback)
+        let task = Task.detached { @Sendable in
+            box.setIfNotFinalized(await operation())
+            semaphore.signal()
+        }
+        if semaphore.wait(timeout: .now() + timeout) == .timedOut {
+            task.cancel()
+            return (box.finalize(fallback), true)
+        }
+        return (box.value, false)
+    }
+
+    // swiftlint:disable:next function_body_length
     private static func runClientLoop(
         connection: VerifiedConnection,
         context: ClientLoopContext,
         completion: @escaping @Sendable () -> Void
     ) {
-        let upstreamPath = context.upstreamPath
         let authorizationHandler = context.authorizationHandler
-        let failureSignal = context.failureSignal
+        let responder = context.responder
         let lifecycleTesting = context.lifecycleTesting
         var closeReason: LifecycleTesting.CloseReason = .clientReadFailed
         defer {
@@ -252,33 +264,6 @@ private extension SSHAgentProxy {
         let pid = connection.pid
         let clientHandle = FileHandle(fileDescriptor: connection.fd, closeOnDealloc: false)
 
-        let upstreamFd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard upstreamFd >= 0 else {
-            let err = errno
-            closeReason = .upstreamSocketFailed
-            lifecycleTesting?.observe(.upstreamSocketFailed(errorNumber: err))
-            return
-        }
-        defer { close(upstreamFd) }
-
-        var upstreamAddr = SSHAgentConstants.makeUnixAddr(path: upstreamPath)
-        let connectResult = withUnsafePointer(to: &upstreamAddr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(upstreamFd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        guard connectResult == 0 else {
-            let err = errno
-            closeReason = .upstreamConnectFailed
-            lifecycleTesting?.observe(.upstreamConnectFailed(errorNumber: err))
-            AppLogger.sshProxy.error("upstream connect failed pid=\(pid, privacy: .public) errno=\(err, privacy: .public)")
-            failureSignal(.upstreamConnectFailed(errno: err))
-            return
-        }
-
-        lifecycleTesting?.observe(.upstreamConnected)
-        let upstreamHandle = FileHandle(fileDescriptor: upstreamFd, closeOnDealloc: false)
-
         while true {
             let message: SSHAgentMessage
             do {
@@ -293,32 +278,22 @@ private extension SSHAgentProxy {
 
             if message.type == .signRequest {
                 let keyBlob = message.keyBlob ?? Data()
-                let semaphore = DispatchSemaphore(value: 0)
-                let box = FinalizableBox<SSHAuthorizationResult>(initial: .deny)
-                let handler = authorizationHandler
-                Task.detached { @Sendable in
+                let (result, timedOut) = awaitBlocking(
+                    timeout: lifecycleTesting?.authorizationTimeout ?? authorizationTimeout,
+                    fallback: SSHAuthorizationResult.deny
+                ) {
                     lifecycleTesting?.observe(.authorizationEntered)
-                    let outcome = await handler(keyBlob, connection)
+                    let outcome = await authorizationHandler(keyBlob, connection)
                     if case .allow = outcome {
                         lifecycleTesting?.observe(.authorizationCompleted(allowed: true))
                     } else {
                         lifecycleTesting?.observe(.authorizationCompleted(allowed: false))
                     }
-                    box.setIfNotFinalized(outcome)
-                    semaphore.signal()
+                    return outcome
                 }
+                lifecycleTesting?.observe(.authorizationWaitFinished(timedOut: timedOut))
 
-                let result: SSHAuthorizationResult
-                if semaphore.wait(timeout: .now() + 60) == .timedOut {
-                    lifecycleTesting?.observe(.authorizationWaitFinished(timedOut: true))
-                    result = box.finalize(.deny)
-                } else {
-                    lifecycleTesting?.observe(.authorizationWaitFinished(timedOut: false))
-                    result = box.value
-                }
-
-                switch result {
-                case .deny:
+                if case .deny = result {
                     do {
                         try clientHandle.writeAll(SSHAgentMessage.failureResponse())
                         lifecycleTesting?.observe(.denialWriteFinished(succeeded: true))
@@ -327,36 +302,16 @@ private extension SSHAgentProxy {
                         lifecycleTesting?.observe(.denialWriteFinished(succeeded: false))
                     }
                     continue
-                case .allow:
-                    break
                 }
             }
 
-            do {
-                try upstreamHandle.writeAll(message.serialize())
-            } catch {
-                closeReason = .upstreamWriteFailed
-                AppLogger.sshProxy.error("upstream write failed pid=\(pid, privacy: .public)")
-                failureSignal(.upstreamWriteFailed)
-                break
+            let (response, timedOut) = awaitBlocking(
+                timeout: lifecycleTesting?.responseTimeout ?? responseTimeout,
+                fallback: SSHAgentMessage(type: .failure, payload: Data())
+            ) {
+                await responder(message)
             }
-
-            let response: SSHAgentMessage
-            do {
-                response = try SSHAgentMessage.read(from: upstreamHandle)
-            } catch {
-                closeReason = .upstreamReadFailed
-                AppLogger.sshProxy.error("upstream response read failed pid=\(pid, privacy: .public)")
-                failureSignal(.upstreamResponseReadFailed)
-                try? clientHandle.writeAll(SSHAgentMessage.failureResponse())
-                break
-            }
-
-            if response.type == .identitiesAnswer, let identities = try? response.parseIdentities() {
-                for identity in identities {
-                    SSHKeyNameCache.shared.store(keyBlob: identity.keyBlob, comment: identity.comment)
-                }
-            }
+            lifecycleTesting?.observe(.responseFinished(timedOut: timedOut))
 
             do {
                 try clientHandle.writeAll(response.serialize())

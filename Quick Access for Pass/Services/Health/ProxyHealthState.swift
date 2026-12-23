@@ -56,3 +56,28 @@ nonisolated enum ProxyHealthState: Sendable, Equatable, Hashable {
         }
     }
 }
+
+nonisolated extension ProxyHealthState {
+    /// A state written from Pass CLI health. The SSH agent keeps serving offline copies while
+    /// Pass CLI is unavailable, so these are degraded states that only the CLI sanity check
+    /// clears; a healthy socket probe must not overwrite them.
+    static func passCLIUnavailable(_ health: PassCLIHealth) -> ProxyHealthState? {
+        switch health {
+        case .ok: nil
+        case .notLoggedIn, .localSessionUnreadable: .degraded(.passCLINotLoggedIn)
+        case .notInstalled: .degraded(.passCLIFailed("pass-cli not found"))
+        case .failed(let reason): .degraded(.passCLIFailed(reason))
+        }
+    }
+
+    /// Whether this state was written from Pass CLI health rather than a socket probe.
+    var isPassCLIDerived: Bool {
+        switch self {
+        case .unreachable(.passCLINotLoggedIn), .unreachable(.passCLIFailed),
+             .degraded(.passCLINotLoggedIn), .degraded(.passCLIFailed):
+            true
+        default:
+            false
+        }
+    }
+}

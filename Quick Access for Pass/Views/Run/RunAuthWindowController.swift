@@ -95,7 +95,6 @@ final class RunAuthWindowController {
     func authorize(
         request: RunProxyRequest,
         profileName: String,
-        env: [String: String],
         connection: VerifiedConnection
     ) async -> RunProxyResponse {
         guard let identity = resolveIdentity(for: connection, profile: request.profile) else {
@@ -116,7 +115,7 @@ final class RunAuthWindowController {
                 source: "cached"
             )
             return match.allowed
-                ? RunProxyResponse(decision: .allow, env: env)
+                ? RunProxyResponse(decision: .allow, env: nil)
                 : RunProxyResponse(decision: .deny, env: nil)
         }
 
@@ -130,7 +129,7 @@ final class RunAuthWindowController {
         switch outcome {
         case .cached(let match):
             return match.allowed
-                ? RunProxyResponse(decision: .allow, env: env)
+                ? RunProxyResponse(decision: .allow, env: nil)
                 : RunProxyResponse(decision: .deny, env: nil)
         case .dialog(let allowed, let persistedScope):
             logDecision(
@@ -141,7 +140,7 @@ final class RunAuthWindowController {
                 source: "dialog"
             )
             return allowed
-                ? RunProxyResponse(decision: .allow, env: env)
+                ? RunProxyResponse(decision: .allow, env: nil)
                 : RunProxyResponse(decision: .deny, env: nil)
         }
     }

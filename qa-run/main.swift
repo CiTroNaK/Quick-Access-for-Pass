@@ -16,6 +16,9 @@ enum RunProxyDecision: String, Codable {
 struct RunProxyResponse: Codable {
     let decision: RunProxyDecision
     let env: [String: String]?
+    /// Why the app denied the request before prompting: a variable name and fixed text only.
+    /// Absent from older app builds.
+    let message: String?
 }
 
 enum Wire {
@@ -150,7 +153,11 @@ func main() -> Int32 {
     close(fd)
 
     guard response.decision == .allow, let env = response.env else {
-        fputs("Authorization denied by Quick Access for Pass\n", stderr)
+        if let message = response.message, !message.isEmpty {
+            fputs("\(message)\n", stderr)
+        } else {
+            fputs("Authorization denied by Quick Access for Pass\n", stderr)
+        }
         return 1
     }
 

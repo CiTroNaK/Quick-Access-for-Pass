@@ -6,6 +6,10 @@ import Foundation
 @Suite("SSHProxyCoordinator — thin")
 struct SSHProxyCoordinatorTests {
 
+    /// Longer than `sun_path`, so a test reaching `startProxy()` fails to bind instead of
+    /// touching the real `~/.ssh/quick-access-agent.sock`.
+    static let unbindableListenPath = NSTemporaryDirectory() + String(repeating: "x", count: 120) + ".sock"
+
     private let suiteName: String
     private let defaults: UserDefaults
 
@@ -25,6 +29,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { [errors] message in errors.messages.append(message) },
             healthStore: ProxyHealthStore(),
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -62,36 +68,6 @@ struct SSHProxyCoordinatorTests {
         #expect(errors.messages.isEmpty)
     }
 
-    @Test("reconcile restarts proxy when only the cliPath changes")
-    func reconcileRestartsOnCLIPathChange() async throws {
-        defer { cleanup() }
-        defaults.set(true, forKey: DefaultsKey.sshProxyEnabled)
-
-        let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
-        let cli = PassCLIService(cliPath: "/initial/pass-cli")
-        let coordinator = SSHProxyCoordinator(
-            cliService: cli,
-            databaseManager: db,
-            onError: { _ in },
-            healthStore: ProxyHealthStore(),
-            keychainService: FakeBiometricAuthorizer(outcome: .success(())),
-            passCLIStatusStore: PassCLIStatusStore(),
-            defaults: defaults
-        )
-
-        // Seed coordinator as if proxy is already running with an initial path.
-        coordinator.lastEnabled = true
-        coordinator.lastCliPath = "/initial/pass-cli"
-
-        // Change the cliPath on the shared service. Everything else stays the same.
-        cli.updateCLIPath("/new/pass-cli")
-
-        await coordinator.reconcile()
-
-        // Reconcile must pick up the new path and mark it applied.
-        #expect(coordinator.lastCliPath == "/new/pass-cli")
-    }
-
     @Test("teardown on fresh coordinator is idempotent")
     func teardownOnFreshCoordinatorDoesNotCrash() async throws {
         defer { cleanup() }
@@ -115,7 +91,7 @@ struct SSHProxyCoordinatorTests {
 
         await coordinator.handleWake()
 
-        // startProxy() will fail (cliPath is /bin/false) but the attempt
+        // startProxy() bails out (no auth window controller) but the attempt
         // should be made — auto-heal should be reset (consecutiveFailures == 0).
         #expect(coordinator.autoHeal.consecutiveFailures == 0)
         #expect(coordinator.autoHeal.lastRestartAt == nil)
@@ -133,7 +109,7 @@ struct SSHProxyCoordinatorTests {
 
     // MARK: - CLI health propagation
 
-    @Test("CLI notLoggedIn with SSH enabled sets sshHealth to unreachable")
+    @Test("CLI notLoggedIn with SSH enabled degrades sshHealth")
     func cliNotLoggedInSetsUnreachable() async throws {
         defer { cleanup() }
         let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
@@ -142,6 +118,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -153,10 +131,10 @@ struct SSHProxyCoordinatorTests {
 
         await coordinator.handleCLIHealthTransition(to: .notLoggedIn)
 
-        #expect(healthStore.sshHealth == .unreachable(.passCLINotLoggedIn))
+        #expect(healthStore.sshHealth == .degraded(.passCLINotLoggedIn))
     }
 
-    @Test("CLI notInstalled with SSH enabled sets sshHealth to unreachable")
+    @Test("CLI notInstalled with SSH enabled degrades sshHealth")
     func cliNotInstalledSetsUnreachable() async throws {
         defer { cleanup() }
         let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
@@ -165,6 +143,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -176,10 +156,10 @@ struct SSHProxyCoordinatorTests {
 
         await coordinator.handleCLIHealthTransition(to: .notInstalled)
 
-        #expect(healthStore.sshHealth == .unreachable(.passCLIFailed("pass-cli not found")))
+        #expect(healthStore.sshHealth == .degraded(.passCLIFailed("pass-cli not found")))
     }
 
-    @Test("CLI failed with SSH enabled sets sshHealth to unreachable")
+    @Test("CLI failed with SSH enabled degrades sshHealth")
     func cliFailedSetsUnreachable() async throws {
         defer { cleanup() }
         let db = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
@@ -188,6 +168,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -199,7 +181,7 @@ struct SSHProxyCoordinatorTests {
 
         await coordinator.handleCLIHealthTransition(to: .failed(reason: "timeout"))
 
-        #expect(healthStore.sshHealth == .unreachable(.passCLIFailed("timeout")))
+        #expect(healthStore.sshHealth == .degraded(.passCLIFailed("timeout")))
     }
 
     @Test("CLI ok with proxy nil and SSH enabled attempts a real restart")
@@ -248,6 +230,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -271,6 +255,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/bin/false"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -295,6 +281,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/fake/pass-cli"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -320,6 +308,8 @@ struct SSHProxyCoordinatorTests {
         let coordinator = SSHProxyCoordinator(
             cliService: PassCLIService(cliPath: "/fake/pass-cli"),
             databaseManager: db,
+            revocationEpoch: RevocationEpoch(),
+            listenPath: SSHProxyCoordinatorTests.unbindableListenPath,
             onError: { _ in },
             healthStore: healthStore,
             keychainService: FakeBiometricAuthorizer(outcome: .success(())),
@@ -334,14 +324,14 @@ struct SSHProxyCoordinatorTests {
         #expect(healthStore.sshHealth == .ok(detail: "3 keys"))
     }
 
-    @Test("startProxy resets state after daemon-start failure")
+    @Test("startProxy resets state after a socket bind failure")
     func startProxyResetsStateAfterStartupFailure() async throws {
         defer { cleanup() }
         defaults.set(true, forKey: DefaultsKey.sshProxyEnabled)
         let (coordinator, errors) = try makeCoordinator()
 
-        // Seed the authWindowController guard (L139) so startProxy() reaches
-        // the first real failure site (daemon.startDaemon() with cliPath=/bin/false).
+        // Seed the authWindowController guard so startProxy() reaches the bind, which fails
+        // on the unbindable listen path.
         let controllerDB = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
         let controller = SSHAuthWindowController(
             databaseManager: controllerDB,
@@ -354,7 +344,6 @@ struct SSHProxyCoordinatorTests {
         await coordinator.startProxy()
 
         #expect(coordinator.proxy == nil)
-        #expect(coordinator.daemonManager == nil)
         let firstError = try #require(errors.messages.first)
         #expect(firstError.contains("Failed to start SSH agent"))
 
@@ -376,7 +365,7 @@ struct SSHProxyCoordinatorTests {
         coordinator.authWindowController = controller
         coordinator.lastEnabled = true
 
-        // Drive startProxy into its daemon-start failure path.
+        // Drive startProxy into its bind failure path.
         await coordinator.startProxy()
 
         // Seed a stale autoHeal failure; recoverProxyIfNeeded must reset it,
@@ -399,6 +388,8 @@ struct SSHProxyCoordinatorLabelFlipTests {
     @Test(arguments: [
         ProxyHealthState.unreachable(.passCLINotLoggedIn),
         ProxyHealthState.unreachable(.passCLIFailed("Command is not logout there is no session")),
+        ProxyHealthState.degraded(.passCLINotLoggedIn),
+        ProxyHealthState.degraded(.passCLIFailed("pass-cli not found")),
     ])
     func flipsLoginDerivedState(current: ProxyHealthState) {
         #expect(SSHProxyCoordinator.shouldFlipSSHHealthLabelOnCLIRecovery(current))

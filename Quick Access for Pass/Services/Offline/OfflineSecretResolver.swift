@@ -41,8 +41,16 @@ extension OfflineSecretResolvingLive {
 
 extension PassCLIService: OfflineSecretResolvingLive {}
 
+/// Reads only an authorized usable Offline Mode copy; never contacts Pass CLI.
+nonisolated protocol CachedSecretItemResolving: Sendable {
+    /// Returns nil when no usable copy exists, so the caller can choose its own live path.
+    func resolveCachedItem(itemId: String, vaultId: String) async throws -> ResolvedSecret<CLIItem>?
+    /// Whether an authorized usable copy exists. Metadata only: decrypts nothing and is not release authority.
+    func hasUsableCachedItem(itemId: String, vaultId: String) async -> Bool
+}
+
 /// Prefers repository-authorized snapshots; live access is used only without a usable copy.
-actor OfflineSecretResolver: SecretItemResolving {
+actor OfflineSecretResolver: SecretItemResolving, CachedSecretItemResolving {
     private let live: any OfflineSecretResolvingLive
     private let repository: any OfflineSnapshotPersisting
     private let releaseAuthority: OfflineReleaseAuthority
@@ -74,6 +82,15 @@ actor OfflineSecretResolver: SecretItemResolving {
         let deadline = try liveDeadline(context)
         let item = try await liveItem(itemId: itemId, shareId: shareId, deadline: deadline, context: context, cacheUnavailable: lookup.cacheUnavailable)
         return ResolvedSecret(value: item, offlineCapability: nil)
+    }
+
+    func resolveCachedItem(itemId: String, vaultId: String) async throws -> ResolvedSecret<CLIItem>? {
+        try await preferredCachedItem(itemId: itemId, vaultId: vaultId, context: .ordinary).item
+    }
+
+    func hasUsableCachedItem(itemId: String, vaultId: String) async -> Bool {
+        let key = OfflineSnapshotKey(vaultId: vaultId, itemId: itemId, schemaVersion: OfflineSnapshotLimits.schemaVersion)
+        return (try? await usableSnapshotExists(for: key)) ?? false
     }
 
     func resolveAutoFillValue(

@@ -16,16 +16,18 @@ extension SSHProxyCoordinator {
     ///
     /// Mirrors the switch body of the legacy `handleCLIHealthChange(_:)`.
     func handleCLIHealthTransition(to health: PassCLIHealth) async {
+        // A lost Pass CLI session revokes keys read through it, whether or not the agent runs.
+        if health == .notLoggedIn || health == .localSessionUnreadable {
+            await revokeCachedKeys()
+        }
         guard lastEnabled else { return }
         switch health {
         case .ok:
             await handleCLIHealthRecovered()
-        case .notLoggedIn, .localSessionUnreadable:
-            updateSSHHealth(.unreachable(.passCLINotLoggedIn))
-        case .notInstalled:
-            updateSSHHealth(.unreachable(.passCLIFailed("pass-cli not found")))
-        case .failed(let reason):
-            updateSSHHealth(.unreachable(.passCLIFailed(reason)))
+        // The agent keeps listing keys and signs with authorized Offline Mode copies, so a Pass
+        // CLI problem degrades SSH rather than making it unreachable.
+        case .notLoggedIn, .localSessionUnreadable, .notInstalled, .failed:
+            if let state = ProxyHealthState.passCLIUnavailable(health) { updateSSHHealth(state) }
         }
     }
 
@@ -74,17 +76,18 @@ extension SSHProxyCoordinator {
                 withKeyCount: count
             ))
         case .emptyIdentities:
-            await recordFailure(.probeEmptyIdentities)
+            // No SSH key items are synced (or the vault filter excludes them); restarting the
+            // agent cannot change that, so report it without consuming auto-heal attempts.
+            autoHeal.recordHealthy()
+            if !healthStore.sshHealth.isPassCLIDerived {
+                updateSSHHealth(.degraded(SSHFailureInput.probeEmptyIdentities.healthReason))
+            }
         case .unreachable(let failure):
             await recordFailure(.probeUnreachable(failure))
         }
     }
 
-    func recordFailure(_ input: SSHFailureInput, from generation: UInt64? = nil) async {
-        if let generation, !guardState.isCurrent(generation) {
-            AppLogger.coordinator.debug("ssh stale failureSignal dropped")
-            return
-        }
+    func recordFailure(_ input: SSHFailureInput) async {
         let mappedReason = input.healthReason
         let decision = autoHeal.recordFailure(now: Date())
 
@@ -116,23 +119,17 @@ extension SSHProxyCoordinator {
 extension SSHProxyCoordinator {
     /// Pure decision function for the "CLI recovered to .ok" label-flip
     /// path. Returns `true` when the current sshHealth is a pass-cli
-    /// login-derived unreachable state that we should optimistically flip
+    /// Pass CLI-derived state that we should optimistically flip
     /// to `.ok()` — the probe will correct it within 30 s if that turns
     /// out to be wrong.
     nonisolated static func shouldFlipSSHHealthLabelOnCLIRecovery(
         _ current: ProxyHealthState
     ) -> Bool {
-        switch current {
-        case .unreachable(.passCLINotLoggedIn),
-             .unreachable(.passCLIFailed):
-            return true
-        default:
-            return false
-        }
+        current.isPassCLIDerived
     }
 
     /// Returns the `sshHealth` that should be written when the SSH probe
-    /// reports healthy. Preserves login-derived unreachable states — only
+    /// reports healthy. Preserves Pass CLI-derived states — only
     /// the sanity check (via `handleCLIHealthTransition(to:)`) may clear
     /// those, never a healthy probe. Mirrors
     /// `RunProxyCoordinator.nextRunHealth(onHealthyProbeGiven:)`.
@@ -140,12 +137,7 @@ extension SSHProxyCoordinator {
         onHealthyProbeGiven current: ProxyHealthState,
         withKeyCount keyCount: Int
     ) -> ProxyHealthState {
-        switch current {
-        case .unreachable(.passCLINotLoggedIn),
-             .unreachable(.passCLIFailed):
-            return current
-        default:
-            return .ok(detail: "\(keyCount) key\(keyCount == 1 ? "" : "s")")
-        }
+        if current.isPassCLIDerived { return current }
+        return .ok(detail: "\(keyCount) key\(keyCount == 1 ? "" : "s")")
     }
 }

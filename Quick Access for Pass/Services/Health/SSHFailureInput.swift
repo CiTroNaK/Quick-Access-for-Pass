@@ -5,13 +5,11 @@ import Foundation
 enum SSHFailureInput: Sendable {
     case probeEmptyIdentities
     case probeUnreachable(SSHProbeFailure)
-    case clientLoop(SSHClientLoopFailure)
 
     var healthReason: ProxyHealthState.Reason {
         switch self {
         case .probeEmptyIdentities: return .emptyIdentities
         case .probeUnreachable:     return .probeFailed
-        case .clientLoop:           return .clientLoopFailure
         }
     }
 }

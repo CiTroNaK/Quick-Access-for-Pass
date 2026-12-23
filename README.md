@@ -86,7 +86,7 @@ Authorized, usable copies support copy and Large Type without a live request or 
 
 Full fetched secrets persist only in the encrypted `offlineSnapshots` table in the host-only database, protected by a separate device-bound Keychain key. Offline Mode uses the existing app authorization policy without adding a hardware or biometric requirement.
 
-System AutoFill can request an offline password or TOTP value through the verified host broker. The extension receives no cache access or fallback diagnostics. SSH and Run proxies never use offline copies.
+System AutoFill can request an offline password or TOTP value through the verified host broker. The extension receives no cache access or fallback diagnostics. The SSH agent and Run can also use offline copies, after their usual authorization.
 
 Copies are tied to this Mac. Deletion retains the key, and backup exclusion and WAL checkpointing do not guarantee secure erasure or portable restore. See [Offline Mode](docs/offline-mode.md) for everyday behavior and the [security policy](SECURITY.md#offline-storage-lifecycle-and-limits) for storage limits.
 
@@ -99,7 +99,7 @@ Copies are tied to this Mac. Deletion retains the key, and backup exclusion and 
 For passwords in the browser or secrets in your development tools, Quick Access also offers these optional integrations:
 
 - [System AutoFill](docs/autofill.md) supplies passwords and current TOTP codes to Safari and compatible native apps. Quick Access does not handle passkeys.
-- [SSH Agent Proxy](docs/ssh-agent-proxy.md) requires authorization for Proton Pass SSH signing unless a cached decision applies.
+- [SSH Agent Proxy](docs/ssh-agent-proxy.md) is a built-in SSH agent for keys stored in Proton Pass. Each signature requires authorization unless a cached decision applies.
 - [Run Proxy and `qa-run`](docs/run-proxy.md) injects configured secrets into command environments after authorization.
 - [Terminal-host context](docs/terminal-hosts.md) describes custom terminal names and Herdr pane details in SSH and Run prompts. The details never change authorization.
 

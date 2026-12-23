@@ -109,6 +109,8 @@ final class OfflineModeCoordinator {
     private var vaultOperationIDs: [String: UUID] = [:]
     private var purgeOperationID: UUID?
     var onDetailSelectionInputsChanged: (@MainActor @Sendable () -> Void)?
+    /// Runs after an item removal, a vault or folder deselection, or a purge (see `notifyingRemoval`).
+    @ObservationIgnored var onOfflineCopiesRemoved: (@MainActor @Sendable () async -> Void)?
 
     private(set) var vaults: [OfflineVaultSettingsRow] = []
     private(set) var itemGroups: [OfflineItemSettingsGroup] = []
@@ -208,7 +210,7 @@ final class OfflineModeCoordinator {
                 onDetailSelectionInputsChanged?()
             }
         }
-        try await service.removeOfflineItem(itemId: itemId)
+        try await notifyingRemoval { try await service.removeOfflineItem(itemId: itemId) }
         try Task.checkCancellation()
     }
 
@@ -224,7 +226,7 @@ final class OfflineModeCoordinator {
                 onDetailSelectionInputsChanged?()
             }
         }
-        try await service.selectWholeVault(selected, vaultID: vaultID)
+        try await notifyingRemoval(if: !selected) { try await service.selectWholeVault(selected, vaultID: vaultID) }
         try Task.checkCancellation()
     }
 
@@ -268,7 +270,7 @@ final class OfflineModeCoordinator {
                 onDetailSelectionInputsChanged?()
             }
         }
-        try await service.removeAllOfflineData()
+        try await notifyingRemoval { try await service.removeAllOfflineData() }
         try Task.checkCancellation()
     }
 
@@ -389,7 +391,9 @@ extension OfflineModeCoordinator {
                 onDetailSelectionInputsChanged?()
             }
         }
-        try await service.selectFolder(selected, folderID: folderID, vaultID: vaultID, featureStamp: stamp)
+        try await notifyingRemoval(if: !selected) {
+            try await service.selectFolder(selected, folderID: folderID, vaultID: vaultID, featureStamp: stamp)
+        }
         try Task.checkCancellation()
     }
 }

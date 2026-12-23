@@ -88,9 +88,19 @@ The v14 migration removes strictly valid old exact-v1 fingerprint-only entries b
 
 An initial matching denial prevents secret resolution. A queued request is rechecked before its prompt. A new queued denial prevents environment release but cannot undo earlier resolution or recall released values.
 
-The profile's in-memory resolved-secret cache is separate from authorization decisions. Offline snapshots never serve Run resolution. `qa-env-export` sends only approved environment variables over a private FIFO rather than stdout or stderr. Resolved values are not persisted by that flow.
+The profile's in-memory resolved-secret cache is separate from authorization decisions. Run resolution reads only items that synced metadata lists as active in the bound vault; a trashed, deleted or moved item is refused before any offline lookup or Pass CLI call, and its cached values are dropped rather than reused. It may use an authorized usable offline snapshot. Items are prepared before the prompt, and values are released only after approval, inside the snapshot's release check. An error sent to `qa-run` contains only the environment variable name and a fixed category. Quick Access resolves bound mappings itself and returns only the approved environment variables to the verified client over the owner-only socket. Resolved values are not persisted. Only values read through Pass CLI are cached, for at most the profile cache duration; values from offline copies and one-time codes are never cached, so each request computes a current code.
 
 The [Run Proxy guide](docs/run-proxy.md) covers setup and decision management.
+
+## SSH agent boundary
+
+SSH signing may use an authorized usable offline snapshot, only after SSH authorization and inside the snapshot's release check. The client receives only a signature, never key material.
+
+Keys obtained from Pass CLI, and unlocked passphrase-protected keys from offline copies, stay in memory until revocation. There is no timer. Unencrypted keys with an offline copy are not kept.
+
+A synchronous revocation epoch, checked at every use, prevents in-flight work from re-caching or using a key after revocation. Triggers are Quick Access lock (forced or inactivity), Mac lock or sleep, logout and login/reset flows, any other transient-access revocation, Pass CLI health turning logged out or unreadable, SSH proxy stop or vault-filter change, and termination. After each successful sync, keys whose item changed, was deleted or is outside the vault filter are removed from memory. Removing an offline copy, deselecting a vault or folder, or purging offline data removes every key unlocked from an offline copy; keys read through Pass CLI stay. Independently of this eviction, every signature re-checks the current listing and, for offline keys, a fresh release of a usable copy. Inactivity auto-lock has no event of its own, so its revocation takes effect at the next use.
+
+The same epoch applies to Run's in-memory resolved values, which Run profile/mapping save and Run proxy stop also revoke. Run never releases a value under a token taken before a revocation. If the only revocation while a Run prompt is open is the inactivity auto-lock being noticed, typically by the approval itself, and Quick Access is unlocked after approval, the unchanged profile is prepared again under a fresh token without a second prompt. Any other revocation during the prompt, such as a forced or Mac lock, sleep or logout, a lost Pass CLI session or a profile change, denies the request. Wiping is best effort: CryptoKit keys, `SecKey`, and Swift copies cannot be guaranteed zeroed.
 
 ## Terminal-host presentation boundary
 
@@ -200,7 +210,7 @@ Removal and purge do not wait for fetch or crypto preparation, though active tra
 
 Unavailable-store metadata cleanup is best effort. Startup abandons orphan captures. Lifecycle checks block new submissions while stop joins frames. Reset purges first, joins frames, then clears ordinary metadata. Scoped removal keeps unrelated admitted work.
 
-Cleanup is awaited and metadata-only. Older cleanup cannot consume a newer owner. Final release guards remain in force, and SSH and Run never use snapshots.
+Cleanup is awaited and metadata-only. Older cleanup cannot consume a newer owner. Final release guards remain in force, including for SSH signing and Run resolution.
 
 ### Readiness and final release
 
@@ -226,7 +236,7 @@ Keys remain after deletion. An older ciphertext copy can remain decryptable on t
 
 ### Offline AutoFill and native CLI limits
 
-Authorized host copy and Large Type can use snapshots. Verified host-broker AutoFill is the only external offline integration. The extension receives only the requested password or TOTP value, never storage access, selection state, or fallback diagnostics.
+Authorized host copy and Large Type can use snapshots. External offline integrations are limited to verified host-broker AutoFill, SSH signing, and Run resolution. The extension receives only the requested password or TOTP value, never storage access, selection state, or fallback diagnostics.
 
 The original AutoFill deadline includes queue time and spans every native CLI command in the request. A usable authorized snapshot resolves without a live request or connectivity probe. Live requests keep the remaining deadline without a separate cache-fallback reserve.
 

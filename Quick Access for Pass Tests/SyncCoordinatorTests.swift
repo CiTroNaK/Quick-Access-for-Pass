@@ -72,10 +72,42 @@ struct SyncCoordinatorTests {
         #expect(await recorder.callCount() == 0)
     }
 
+    @Test("a successful sync runs the Run mapping migrator through onSyncSucceeded")
+    func successfulSyncMigratesRunMappings() async throws {
+        let database = try DatabaseManager(inMemory: true, passphrase: Data("test".utf8))
+        _ = try database.saveRunProfile(
+            RunProfile(id: nil, name: "Synthetic", slug: "synthetic", cacheDuration: "5 minutes", createdAt: Date()),
+            mappings: [RunProfileEnvMapping(id: nil, profileId: 0, envVariable: "TOKEN",
+                                            secretReference: "pass://Personal/Example/password")]
+        )
+        let migrations = SyncIssueObserver()
+        let harness = makeHarness(
+            database: database,
+            synchronizer: RecordingIdentitySynchronizer(database: database),
+            onSyncSucceeded: {
+                _ = try? RunMappingMigrator(databaseManager: database).migratePending()
+                migrations.record()
+            }
+        )
+        #expect(try database.pendingRunMappings().count == 1)
+
+        harness.coordinator.refreshNow()
+        await migrations.waitForRecord()
+
+        #expect(try database.pendingRunMappings().isEmpty)
+        let profileID = try #require(try database.findRunProfile(slug: "synthetic")?.id)
+        let mapping = try #require(try database.envMappings(forProfileId: profileID).first)
+        #expect(mapping.state == .bound)
+        #expect(mapping.vaultId == "vault-id")
+        #expect(mapping.itemId == "item-id")
+        #expect(mapping.field == .standard(.password))
+    }
+
     private func makeHarness(
         database: DatabaseManager,
         synchronizer: any AutoFillIdentitySynchronizing,
-        onSyncIssueChanged: @escaping @MainActor @Sendable (QuickAccessSyncIssuePresentation?) -> Void = { _ in }
+        onSyncIssueChanged: @escaping @MainActor @Sendable (QuickAccessSyncIssuePresentation?) -> Void = { _ in },
+        onSyncSucceeded: @escaping @MainActor @Sendable () async -> Void = {}
     ) -> (coordinator: SyncCoordinator, viewModel: QuickAccessViewModel) {
         let cliService = PassCLIService(cliPath: "/usr/bin/pass", runner: SuccessfulSyncCLIRunner())
         let viewModel = QuickAccessViewModel(
@@ -91,7 +123,8 @@ struct SyncCoordinatorTests {
             databaseManager: database,
             viewModel: viewModel,
             identitySynchronizer: synchronizer,
-            onSyncIssueChanged: onSyncIssueChanged
+            onSyncIssueChanged: onSyncIssueChanged,
+            onSyncSucceeded: onSyncSucceeded
         )
         return (coordinator, viewModel)
     }

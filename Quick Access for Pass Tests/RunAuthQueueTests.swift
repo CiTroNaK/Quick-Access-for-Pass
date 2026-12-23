@@ -19,7 +19,7 @@ struct RunAuthQueueTests {
             channel.continuation.yield(())
             return await controller.authorize(
                 request: RunProxyRequest(profile: "work", command: command, pid: -1),
-                profileName: "Work", env: ["TOKEN": "secret"], connection: connection
+                profileName: "Work", connection: connection
             )
         }
         var started = channel.stream.makeAsyncIterator()
@@ -65,7 +65,8 @@ struct RunAuthQueueTests {
         for task in [first, second] {
             let response = await task.value
             #expect(response.decision == (allowed ? .allow : .deny))
-            #expect(response.env == (allowed ? ["TOKEN": "secret"] : nil))
+            // The prompt path never carries values; the coordinator releases them after approval.
+            #expect(response.env == nil)
         }
         #expect(fixture.recorder.count == 1)
         let rows = try fixture.db.allRunAuthDecisions()
@@ -115,7 +116,8 @@ struct RunAuthQueueTests {
         for task in [first, second] {
             let response = await task.value
             #expect(response.decision == (allowed ? .allow : .deny))
-            #expect(response.env == (allowed ? ["TOKEN": "secret"] : nil))
+            // The prompt path never carries values; the coordinator releases them after approval.
+            #expect(response.env == nil)
         }
         #expect(fixture.recorder.count == 1)
         #expect(try fixture.db.allRunAuthDecisions().map(\.matchValue) == ["gh pr list"])

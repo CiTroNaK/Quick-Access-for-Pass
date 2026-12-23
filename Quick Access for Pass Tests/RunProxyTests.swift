@@ -310,6 +310,33 @@ struct RunProxyWireProtocolTests {
         let decoded = try JSONDecoder().decode(RunProxyResponse.self, from: data)
         #expect(decoded.decision == .deny)
         #expect(decoded.env == nil)
+        #expect(decoded.message == nil)
+        #expect(!String(decoding: data, as: UTF8.self).contains("message"))
+    }
+
+    /// The response shape of `qa-run` builds before `message` existed.
+    private struct LegacyResponse: Codable {
+        let decision: RunProxyDecision
+        let env: [String: String]?
+    }
+
+    @Test("old JSON without a message decodes with the current response")
+    func legacyJSONDecodes() throws {
+        let data = try JSONEncoder().encode(LegacyResponse(decision: .allow, env: ["A": "b"]))
+        let decoded = try JSONDecoder().decode(RunProxyResponse.self, from: data)
+        #expect(decoded.decision == .allow)
+        #expect(decoded.env == ["A": "b"])
+        #expect(decoded.message == nil)
+    }
+
+    @Test("new JSON with a message decodes with the old response shape")
+    func newJSONDecodesWithLegacyShape() throws {
+        let data = try JSONEncoder().encode(RunProxyResponse(decision: .deny, env: nil, message: "Cannot run: A"))
+        let decoded = try JSONDecoder().decode(LegacyResponse.self, from: data)
+        #expect(decoded.decision == .deny)
+        #expect(decoded.env == nil)
+        let current = try JSONDecoder().decode(RunProxyResponse.self, from: data)
+        #expect(current.message == "Cannot run: A")
     }
 }
 

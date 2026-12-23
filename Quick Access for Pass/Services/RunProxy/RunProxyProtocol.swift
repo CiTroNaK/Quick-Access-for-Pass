@@ -18,6 +18,16 @@ nonisolated struct RunProxyResponse: Codable, Sendable {
     let decision: RunProxyDecision
     /// Resolved environment variables to inject (key=value). Only set on allow.
     let env: [String: String]?
+    /// Why a request was denied before any prompt, for `qa-run` to print. Contains only an
+    /// environment variable name and fixed text, never item, vault or field data. Omitted from
+    /// the JSON when nil, and ignored by `qa-run` builds that predate it.
+    let message: String?
+
+    init(decision: RunProxyDecision, env: [String: String]?, message: String? = nil) {
+        self.decision = decision
+        self.env = env
+        self.message = message
+    }
 }
 
 /// Read/write helpers for length-prefixed JSON over a file descriptor.

@@ -13,7 +13,6 @@ extension SSHProxyCoordinator {
             return
         }
 
-        let listenPath = NSString(string: SSHAgentConstants.defaultProxySocketPath).expandingTildeInPath
         let result = await SSHProxyProbe.listIdentities(at: listenPath)
 
         let outcome: WakeHandler.ProbeOutcome
@@ -22,7 +21,11 @@ extension SSHProxyCoordinator {
         case .healthy(let count):
             outcome = .healthy
             keyCount = count
-        case .emptyIdentities, .unreachable:
+        case .emptyIdentities:
+            // The built-in agent answered; it simply has no synced SSH keys to list.
+            outcome = .healthy
+            keyCount = 0
+        case .unreachable:
             outcome = .unhealthy
             keyCount = 0
         }
@@ -37,7 +40,10 @@ extension SSHProxyCoordinator {
                 autoHealBeginRestart: { [self] in autoHeal.beginRestart() },
                 autoHealEndRestart: { [self] in autoHeal.endRestart(now: Date()) },
                 onHealthy: { [self] in
-                    updateSSHHealth(.ok(detail: "\(keyCount) key\(keyCount == 1 ? "" : "s")"))
+                    guard !healthStore.sshHealth.isPassCLIDerived else { return }
+                    updateSSHHealth(keyCount == 0
+                        ? .degraded(.emptyIdentities)
+                        : .ok(detail: "\(keyCount) key\(keyCount == 1 ? "" : "s")"))
                 },
                 onDegraded: { [self] in updateSSHHealth(.degraded(.probeFailed)) },
                 onUnreachable: { [self] in updateSSHHealth(.unreachable(.cooldown)) },

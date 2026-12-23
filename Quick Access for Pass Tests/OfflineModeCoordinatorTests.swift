@@ -84,6 +84,34 @@ struct OfflineModeCoordinatorTests {
         #expect(coordinator.isPerformingTask == false)
     }
 
+    @Test("item removal, vault deselection and purge each notify memory caches", .timeLimit(.minutes(1)))
+    func removalsNotifyOfflineCopiesRemoved() async throws {
+        let fixture = try OfflineLifecycleFixture(itemIDs: ["item"])
+        let item = try #require(fixture.items.first)
+        let service = OfflineModeService(
+            repository: fixture.repository, codec: fixture.codec(keys: OfflineFixtureKeys()),
+            cliService: OfflineFixtureViewer()
+        )
+        try await initializeOfflineFixtureService(service)
+        _ = try await fixture.repository.setVaultSelected(true, vaultID: "vault")
+        try await service.makeAvailableOffline(item: item, shareId: "share")
+        let retained = try await fixture.database.reader.read { try OfflineCatalogObservation.presentation(in: $0) }
+        let coordinator = OfflineModeCoordinator(
+            service: service, observation: StaticOfflineObservation(), shareIDForVault: { _ in "share" }
+        )
+        coordinator.apply(retained)
+        let notifications = RemovalNotificationCounter()
+        coordinator.onOfflineCopiesRemoved = { notifications.value += 1 }
+
+        try await coordinator.removeOfflineItem(itemId: item.id)
+        #expect(notifications.value == 1)
+        try await coordinator.selectWholeVault(false, vaultID: "vault")
+        #expect(notifications.value == 2)
+        try await coordinator.removeAllOfflineData()
+        #expect(notifications.value == 3)
+        await service.stop()
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func backgroundRemovalUpdatesDetailWithoutExplicitReload() async throws {
         let fixture = try OfflineLifecycleFixture(itemIDs: ["item"])
@@ -430,6 +458,11 @@ struct OfflineModeCoordinatorTests {
         #expect(coordinator.availability(for: mismatched) == .notCached)
         #expect(coordinator.isOperating(on: item) == false)
     }
+}
+
+@MainActor
+private final class RemovalNotificationCounter {
+    var value = 0
 }
 
 private struct StaticOfflineObservation: OfflineCatalogObserving {

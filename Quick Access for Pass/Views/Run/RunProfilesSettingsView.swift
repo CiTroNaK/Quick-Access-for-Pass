@@ -2,8 +2,12 @@ import SwiftUI
 
 struct RunProfilesSettingsView: View {
     let databaseManager: DatabaseManager
+    @Environment(\.cachedSecretResolver) private var cachedSecretResolver
+    @Environment(\.runResolvedSecretsClearer) private var runResolvedSecretsClearer
     @State private var profiles: [RunProfile] = []
     @State private var editingState: EditingState?
+    @State private var mappingsReadFailed = false
+    @Environment(\.locale) private var locale
 
     /// Wraps profile + mappings into a single Identifiable value for sheet(item:).
     struct EditingState: Identifiable {
@@ -28,11 +32,7 @@ struct RunProfilesSettingsView: View {
                     }
                     Spacer()
                     Button {
-                        guard let profileId = profile.id else { return }
-                        editingState = EditingState(
-                            profile: profile,
-                            mappings: (try? databaseManager.envMappings(forProfileId: profileId)) ?? []
-                        )
+                        openEditor(for: profile)
                     } label: {
                         Image(systemName: "pencil")
                     }
@@ -41,6 +41,7 @@ struct RunProfilesSettingsView: View {
                     Button {
                         guard let profileId = profile.id else { return }
                         try? databaseManager.deleteRunProfile(id: profileId)
+                        runResolvedSecretsClearer?.clearResolvedRunSecrets()
                         loadProfiles()
                     } label: {
                         Image(systemName: "minus.circle.fill")
@@ -49,6 +50,13 @@ struct RunProfilesSettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(String(localized: "Delete profile"))
                 }
+            }
+
+            if mappingsReadFailed {
+                Label("The profile's mappings could not be read. Try again.", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if profiles.isEmpty {
@@ -68,151 +76,35 @@ struct RunProfilesSettingsView: View {
         .sheet(item: $editingState) { state in
             RunProfileEditorView(
                 databaseManager: databaseManager,
+                resolver: cachedSecretResolver,
+                resolvedSecretsClearer: runResolvedSecretsClearer,
                 profile: state.profile,
-                mappings: state.mappings
-            ) {
-                editingState = nil
-                loadProfiles()
-            }
+                mappings: state.mappings,
+                onSaved: {
+                    editingState = nil
+                    loadProfiles()
+                },
+                onDismiss: { editingState = nil }
+            )
+        }
+    }
+
+    /// An unreadable profile never opens as empty: saving that would delete its stored mappings.
+    private func openEditor(for profile: RunProfile) {
+        guard let profileId = profile.id else { return }
+        do {
+            let mappings = try databaseManager.envMappings(forProfileId: profileId)
+            mappingsReadFailed = false
+            editingState = EditingState(profile: profile, mappings: mappings)
+        } catch {
+            mappingsReadFailed = true
+            AccessibilityNotification.Announcement(
+                RunMappingText.text("The profile's mappings could not be read. Try again.", locale: locale)
+            ).post()
         }
     }
 
     private func loadProfiles() {
         profiles = (try? databaseManager.allRunProfiles()) ?? []
-    }
-}
-
-// MARK: - Profile Editor Sheet
-
-struct RunProfileEditorView: View {
-    let databaseManager: DatabaseManager
-    let profileId: Int64?
-    let profileCreatedAt: Date
-    @State var name: String
-    @State var mappings: [EditableMapping]
-    let onDismiss: () -> Void
-
-    struct EditableMapping: Identifiable {
-        let id = UUID()
-        var envVariable: String
-        var secretReference: String
-    }
-
-    @State var cacheDuration: RememberDuration
-
-    init(databaseManager: DatabaseManager, profile: RunProfile, mappings: [RunProfileEnvMapping], onDismiss: @escaping () -> Void) {
-        self.databaseManager = databaseManager
-        self.profileId = profile.id
-        self.profileCreatedAt = profile.createdAt
-        self._name = State(initialValue: profile.name)
-        self._cacheDuration = State(initialValue: RememberDuration(rawValue: profile.cacheDuration) ?? .fiveMinutes)
-        self._mappings = State(initialValue: mappings.map {
-            EditableMapping(envVariable: $0.envVariable, secretReference: $0.secretReference)
-        })
-        self.onDismiss = onDismiss
-    }
-
-    private var slug: String {
-        name
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "-")
-            .filter { $0.isLetter || $0.isNumber || $0 == "-" }
-    }
-
-    private var canSave: Bool {
-        !name.isEmpty && !mappings.isEmpty && mappings.allSatisfy {
-            !$0.envVariable.isEmpty && $0.secretReference.hasPrefix("pass://")
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(profileId == nil ? "New Profile" : "Edit Profile")
-                .font(.headline)
-
-            HStack {
-                Text("Name")
-                    .foregroundStyle(.secondary)
-                TextField("e.g., GitHub CLI", text: $name)
-                    .textFieldStyle(.roundedBorder)
-            }
-
-            HStack {
-                Text("Slug")
-                    .foregroundStyle(.secondary)
-                Text(slug)
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(.tertiary)
-            }
-
-            HStack {
-                Text("Cache secrets for")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: $cacheDuration) {
-                    ForEach(RememberDuration.allCases) { duration in
-                        Text(duration.localizedLabel).tag(duration)
-                    }
-                }
-                .frame(width: 180)
-            }
-
-            Divider()
-
-            Text("Environment Mappings")
-                .foregroundStyle(.secondary)
-
-            ForEach($mappings) { $mapping in
-                HStack(spacing: 4) {
-                    TextField("ENV_VAR", text: $mapping.envVariable)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 120)
-                    Text("=")
-                        .foregroundStyle(.tertiary)
-                    TextField("pass://vault/item/field", text: $mapping.secretReference)
-                        .textFieldStyle(.roundedBorder)
-                    Button {
-                        mappings.removeAll { $0.id == mapping.id }
-                    } label: {
-                        Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.red)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Remove mapping"))
-                }
-            }
-
-            Button("Add Mapping") {
-                mappings.append(EditableMapping(envVariable: "", secretReference: ""))
-            }
-
-            Divider()
-
-            HStack {
-                Button("Cancel") { onDismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Save") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canSave)
-            }
-        }
-        .padding(20)
-        .frame(width: 500)
-    }
-
-    private func save() {
-        let toSave = RunProfile(
-            id: profileId,
-            name: name,
-            slug: slug,
-            cacheDuration: cacheDuration.rawValue,
-            createdAt: profileId == nil ? Date() : profileCreatedAt
-        )
-        let envMappings = mappings.map {
-            RunProfileEnvMapping(id: nil, profileId: 0, envVariable: $0.envVariable, secretReference: $0.secretReference)
-        }
-        _ = try? databaseManager.saveRunProfile(toSave, mappings: envMappings)
-        onDismiss()
     }
 }

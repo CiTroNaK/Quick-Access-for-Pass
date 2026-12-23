@@ -5,12 +5,11 @@ struct SettingsProxyTabs: TabContent {
     let selectedTab: SettingsTab
     let isSettingsWindowVisible: Bool
     @Binding var sshProxyEnabled: Bool
-    @Binding var sshUpstreamSocketPath: String
     @Binding var runProxyEnabled: Bool
 
     var body: some TabContent<SettingsTab> {
         Tab("SSH", systemImage: "lock.shield.fill", value: SettingsTab.ssh) {
-            SSHSettingsTab(sshProxyEnabled: $sshProxyEnabled, sshUpstreamSocketPath: $sshUpstreamSocketPath)
+            SSHSettingsTab(sshProxyEnabled: $sshProxyEnabled)
                 .environment(\.settingsAnimationsActive, SettingsAnimationPolicy.isActive(
                     isWindowVisible: isSettingsWindowVisible, selectedTab: selectedTab, tab: .ssh
                 ))

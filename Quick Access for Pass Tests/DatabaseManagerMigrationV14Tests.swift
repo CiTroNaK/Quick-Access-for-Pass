@@ -222,6 +222,7 @@ struct DatabaseManagerMigrationV14Tests {
                 CREATE TABLE items (id TEXT PRIMARY KEY);
                 CREATE TABLE offlineItems (itemId TEXT PRIMARY KEY, vaultId TEXT NOT NULL);
                 CREATE TABLE offlineSnapshots (vaultId TEXT NOT NULL, itemId TEXT NOT NULL);
+                CREATE TABLE runProfileEnvMappings (id INTEGER PRIMARY KEY, profileId INTEGER NOT NULL, envVariable TEXT NOT NULL, secretReference TEXT NOT NULL);
                 CREATE TABLE grdb_migrations (identifier TEXT PRIMARY KEY);
                 """)
             for version in 1...13 {

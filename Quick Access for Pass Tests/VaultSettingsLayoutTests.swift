@@ -16,7 +16,7 @@ struct VaultSettingsLayoutTests {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let content: AnyView
         if proxy == "SSH" {
-            content = AnyView(SSHSettingsTab(sshProxyEnabled: .constant(false), sshUpstreamSocketPath: .constant("")))
+            content = AnyView(SSHSettingsTab(sshProxyEnabled: .constant(false)))
         } else {
             content = AnyView(RunSettingsTab(runProxyEnabled: .constant(false)))
         }

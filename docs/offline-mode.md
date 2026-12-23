@@ -16,9 +16,9 @@ A vault policy does not guarantee that every item has a usable copy. A failed in
 
 An authorized, usable selected snapshot serves host copy and Large Type without a live request or connectivity probe. Without a usable copy, Quick Access uses Pass CLI.
 
-The only external integration is a password or TOTP request through the verified System AutoFill host broker. The extension receives the requested value, not cache access, selection state, or fallback diagnostics. TOTP codes are generated from the cached seed and current time, not stored as codes.
+Apart from SSH and Run, the only external integration is a password or TOTP request through the verified System AutoFill host broker. The extension receives the requested value, not cache access, selection state, or fallback diagnostics. TOTP codes are generated from the cached seed and current time, not stored as codes.
 
-SSH and Run proxies never use offline snapshots.
+The [SSH agent](ssh-agent-proxy.md) signs with an authorized usable copy of an SSH key item after its own authorization. [Run](run-proxy-reference.md#profiles-and-secret-resolution) reads each mapped item from its usable copy after its own authorization, so a profile works offline when every mapped item has one. Neither needs separate selection: the items, vaults and folders you already keep offline apply. An SSH client receives only a signature, and `qa-run` only the approved environment variables.
 
 ## Refresh behavior
 

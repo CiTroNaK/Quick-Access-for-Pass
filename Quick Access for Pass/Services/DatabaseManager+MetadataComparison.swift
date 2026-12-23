@@ -3,7 +3,8 @@ import GRDB
 
 nonisolated extension PassItem {
     /// Persisted source projection only. Local usage belongs to the host; account-wide
-    /// `passLastUsedAt` is usage too, so neither dirties offline snapshots.
+    /// `passLastUsedAt` is usage too, and the SSH key columns are derived from content already
+    /// tracked by modify time, so none of them dirties offline snapshots.
     func hasSameSourceMetadata(as other: PassItem) -> Bool {
         id == other.id && vaultId == other.vaultId && title == other.title && itemType == other.itemType
             && subtitle == other.subtitle && url == other.url && hasTOTP == other.hasTOTP && state == other.state
@@ -53,6 +54,11 @@ nonisolated extension DatabaseManager {
                     if item.passLastUsedAt?.databaseValue != prior.passLastUsedAt?.databaseValue {
                         try db.execute(sql: "UPDATE items SET passLastUsedAt = ? WHERE id = ?",
                                        arguments: [item.passLastUsedAt, item.id])
+                    }
+                    // Derived SSH key columns: v19 backfills them here without refreshing offline copies.
+                    if item.sshPublicKey != prior.sshPublicKey || item.sshKeySupported != prior.sshKeySupported {
+                        try db.execute(sql: "UPDATE items SET sshPublicKey = ?, sshKeySupported = ? WHERE id = ?",
+                                       arguments: [item.sshPublicKey, item.sshKeySupported, item.id])
                     }
                     continue
                 }

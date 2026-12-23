@@ -7,15 +7,28 @@ extension AppDelegate {
         _ = panelPresentationNonce
         if isForceLocked { return true }
         guard lockDefaults.bool(forKey: DefaultsKey.lockoutEnabled) else { return false }
-        guard let lastActivity = lastActivityAt else { return true }
         let timeout = lockDefaults.object(forKey: DefaultsKey.lockoutTimeout) as? Double
             ?? LockoutTimeout.default.seconds
-        return Date().timeIntervalSince(lastActivity) > timeout
+        if let lastActivity = lastActivityAt, Date().timeIntervalSince(lastActivity) <= timeout {
+            return false
+        }
+        // The inactivity lock has no event of its own: it takes effect when it
+        // is observed, so cached secrets are invalidated here, once per expired
+        // window. Values cached by requests authorized after that stay usable.
+        let expiry = lastActivityAt.map { $0.addingTimeInterval(timeout) } ?? .distantPast
+        if revokedInactivityExpiry != expiry {
+            revokedInactivityExpiry = expiry
+            // Recorded so Run can tell this revocation from any other; see RunProxyCoordinator.
+            inactivityRevocationEpoch = revocationEpoch.revoke()
+        }
+        return true
     }
 
     var keychainServiceForLock: (any BiometricAuthorizing)? { keychainService }
 
     func recordActivity() {
+        // Observe an expired window before refreshing it, so it still revokes.
+        _ = isLocked
         lastActivityAt = Date()
     }
 
@@ -60,6 +73,7 @@ extension AppDelegate {
 
     func resetAuthTimestamp() {
         guard !isTerminating else { return }
+        _ = isLocked
         let now = Date()
         lastAuthenticatedAt = now
         lastActivityAt = now
