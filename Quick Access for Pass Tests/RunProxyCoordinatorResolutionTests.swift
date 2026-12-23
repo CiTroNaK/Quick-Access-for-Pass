@@ -317,6 +317,18 @@ struct RunProxyCoordinatorResolutionTests {
         #expect(harness.live.calls == 2)
     }
 
+    @Test("items without an offline copy are read live during a deliberate idle sign-out, but not after a lost session")
+    func liveReadDuringIdleSignOut() async throws {
+        let harness = try Harness(mappings: [RunTestItems.bound("TOKEN")], live: ["item": try RunTestItems.login()])
+        harness.statusStore.health = .notLoggedIn
+        #expect(await harness.authorize().decision == .deny)
+        #expect(harness.live.calls == 0)
+
+        harness.statusStore.isSignedOutWhileIdle = true
+        #expect(try await harness.authorizeApproving().env == ["TOKEN": RunTestItems.password])
+        #expect(harness.live.calls == 1)
+    }
+
     @Test("a cached profile computes a fresh one-time code for every request")
     func oneTimeCodeIsNotCached() async throws {
         let harness = try Harness(

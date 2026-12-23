@@ -239,7 +239,7 @@ final class SSHProxyCoordinator {
             epoch: revocationEpoch,
             vaultNames: Set(currentVaultFilter()),
             // Read live at each use, so a recovered Pass CLI is used again at once.
-            isPassCLIAvailable: { @MainActor in passCLIStatusStore.health == .ok }
+            isPassCLIAvailable: { @MainActor in passCLIStatusStore.effectiveHealth == .ok }
         )
         let responder = SSHAgentResponder(keys: keys)
         let authController = authWindowController
@@ -271,7 +271,7 @@ final class SSHProxyCoordinator {
 
         // A restart while Pass CLI is unavailable keeps the CLI-derived state; only the CLI sanity
         // check clears it.
-        updateSSHHealth(ProxyHealthState.passCLIUnavailable(passCLIStatusStore.health) ?? .ok())
+        updateSSHHealth(ProxyHealthState.passCLIUnavailable(passCLIStatusStore.effectiveHealth) ?? .ok())
     }
 
     func stopProxy() async {

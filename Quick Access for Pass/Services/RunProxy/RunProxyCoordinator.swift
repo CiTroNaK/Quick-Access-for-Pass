@@ -72,7 +72,7 @@ final class RunProxyCoordinator {
             resolver: secretResolver ?? LiveSecretItemResolver(cliService: cliService),
             cachedResolver: cachedResolver ?? NoCachedSecretItemResolver(),
             // Read live at each use, so a recovered Pass CLI is used again at once.
-            isPassCLIAvailable: { @MainActor in passCLIStatusStore.health == .ok },
+            isPassCLIAvailable: { @MainActor in passCLIStatusStore.effectiveHealth == .ok },
             now: now
         )
     }
@@ -171,7 +171,7 @@ final class RunProxyCoordinator {
 
         // A restart while Pass CLI is unavailable keeps the CLI-derived state; only the CLI sanity
         // check clears it.
-        updateRunHealth(Self.healthAfterStart(cliHealth: passCLIStatusStore.health))
+        updateRunHealth(Self.healthAfterStart(cliHealth: passCLIStatusStore.effectiveHealth))
     }
 
     func stopProxy() async {

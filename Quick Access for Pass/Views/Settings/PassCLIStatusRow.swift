@@ -3,6 +3,7 @@ import SwiftUI
 struct PassCLIStatusRow: View {
     let health: PassCLIHealth
     let identity: PassCLIIdentity?
+    var isSignedOutWhileIdle = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -36,6 +37,7 @@ struct PassCLIStatusRow: View {
     }
 
     private var indicatorColor: Color {
+        if isSignedOutWhileIdle, health == .notLoggedIn { return .secondary }
         switch health {
         case .ok:            return .green
         case .notLoggedIn:   return .yellow
@@ -46,6 +48,9 @@ struct PassCLIStatusRow: View {
     }
 
     private var statusText: String {
+        if isSignedOutWhileIdle, health == .notLoggedIn {
+            return String(localized: "Signed out until needed")
+        }
         switch health {
         case .ok:                   return String(localized: "Connected")
         case .notLoggedIn:          return String(localized: "Not logged in")
@@ -61,6 +66,9 @@ struct PassCLIStatusRow: View {
     }
 
     private var voiceOverLabel: String {
+        if isSignedOutWhileIdle, health == .notLoggedIn {
+            return String(localized: "Pass CLI signed out until needed")
+        }
         switch health {
         case .ok:
             if let identity, let displayName = identity.displayName {

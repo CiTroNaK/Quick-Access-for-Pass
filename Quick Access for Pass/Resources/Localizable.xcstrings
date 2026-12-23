@@ -1,6 +1,54 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Signed in only while in use" : {
+      "comment" : "Settings row label for the option that keeps Pass CLI signed out except while Quick Access is using it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Přihlášeno jen během používání" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed in only while in use" } }
+      }
+    },
+    "Keep Pass CLI signed in only while in use" : {
+      "comment" : "Accessibility label of the switch that keeps Pass CLI signed out except while Quick Access is using it.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Nechat Pass CLI přihlášené jen během používání" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Keep Pass CLI signed in only while in use" } }
+      }
+    },
+    "Keeps Pass CLI signed out except while Quick Access syncs or fetches a secret, so other apps on this Mac can't reach your vault through it in between. Signs back in with your saved token when needed, and out again after 30 seconds. Offline items work without signing in. Has no effect while you're signed in through the browser." : {
+      "comment" : "Help text under the idle sign-out switch in Pass CLI settings.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Udržuje Pass CLI odhlášené kromě chvil, kdy Quick Access synchronizuje nebo načítá tajný údaj, takže se přes něj mezitím k vašemu trezoru nedostanou jiné aplikace na tomto Macu. Když je to potřeba, přihlásí se znovu uloženým tokenem a po 30 sekundách se opět odhlásí. Offline položky fungují i bez přihlášení. Nemá vliv, když jste přihlášeni přes prohlížeč." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Keeps Pass CLI signed out except while Quick Access syncs or fetches a secret, so other apps on this Mac can't reach your vault through it in between. Signs back in with your saved token when needed, and out again after 30 seconds. Offline items work without signing in. Has no effect while you're signed in through the browser." } }
+      }
+    },
+    "Signed out until needed" : {
+      "comment" : "Pass CLI status text when Quick Access signed the CLI out on purpose.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Odhlášeno, dokud nebude potřeba" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Signed out until needed" } }
+      }
+    },
+    "%@: signed out until needed" : {
+      "comment" : "Menu bar status row when Quick Access signed Pass CLI out on purpose. The placeholder is the name Pass CLI.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "%@: odhlášeno, dokud nebude potřeba" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%@: signed out until needed" } }
+      }
+    },
+    "Pass CLI signed out until needed" : {
+      "comment" : "VoiceOver label for the Pass CLI status row when the CLI was signed out on purpose.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "cs" : { "stringUnit" : { "state" : "translated", "value" : "Pass CLI odhlášeno, dokud nebude potřeba" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pass CLI signed out until needed" } }
+      }
+    },
     "Choose folders to keep offline" : {
       "comment" : "Title of the bounded Offline folder-manager sheet; choosing a folder includes its descendants.",
       "extractionState" : "manual",
