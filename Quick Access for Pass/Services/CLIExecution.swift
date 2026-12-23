@@ -40,6 +40,8 @@ actor CLIExecution {
     private let stdoutLimit: Int?
     private let stderrLimit: Int?
     private let lifecycleTesting: CLIRunner.LifecycleTesting?
+    /// Sees successful runs' stderr before it is zeroed; it must not retain or log the bytes.
+    private let successStderrObserver: (@Sendable (Data) -> Void)?
     private let cancellationState: CLIRunnerCancellationState
     private let ioQueue: DispatchQueue
     private let controlExecutor: CLIRunnerTaskExecutor
@@ -64,7 +66,8 @@ actor CLIExecution {
     init(executablePath: String, arguments: [String], environmentOverrides: [String: String], timeout: TimeInterval,
          deadline: DispatchTime, cancellationState: CLIRunnerCancellationState,
          stdoutLimit: Int?, stderrLimit: Int?, lifecycleTesting: CLIRunner.LifecycleTesting?,
-         ioQueue: DispatchQueue, controlExecutor: CLIRunnerTaskExecutor, ioExecutor: CLIRunnerTaskExecutor) {
+         ioQueue: DispatchQueue, controlExecutor: CLIRunnerTaskExecutor, ioExecutor: CLIRunnerTaskExecutor,
+         successStderrObserver: (@Sendable (Data) -> Void)? = nil) {
         self.executablePath = executablePath
         self.arguments = arguments
         self.environmentOverrides = environmentOverrides
@@ -77,6 +80,7 @@ actor CLIExecution {
         self.ioQueue = ioQueue
         self.controlExecutor = controlExecutor
         self.ioExecutor = ioExecutor
+        self.successStderrObserver = successStderrObserver
     }
 
     func start(_ continuation: CheckedContinuation<Data, Error>) async {
@@ -303,7 +307,13 @@ private extension CLIExecution {
             return (output, error)
         }
         defer { CLIRunner.zero(&output); CLIRunner.zero(&error) }
+        observeSuccessfulStderr(error, of: process)
         do { await complete(.success(try CLIRunner.result(for: process, stdout: output, stderr: error))) } catch { await complete(.failure(error)) }
+    }
+
+    private func observeSuccessfulStderr(_ stderr: Data, of process: Process) {
+        guard process.terminationStatus == 0 else { return }
+        successStderrObserver?(stderr)
     }
 
     private var cancellationRequested: Bool {

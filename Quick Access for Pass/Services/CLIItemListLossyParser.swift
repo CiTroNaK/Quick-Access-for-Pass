@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 nonisolated struct SkippedSyncItem: Equatable, Sendable {
     let vaultId: String
@@ -46,6 +47,16 @@ nonisolated struct SyncItemPresenceUncertainty: Sendable {
     let vaultID: String
     let skippedItemIDs: Set<String>
     let hasUnidentifiedSkippedItems: Bool
+    /// The subset of `skippedItemIDs` that a successful `item list` logged as unopenable. The
+    /// vault's other items were listed in full, so these never block other membership expansion.
+    var cliOmittedItemIDs: Set<String> = []
+
+    /// Whether this uncertainty must stop whole-vault and folder membership expansion. A vault
+    /// whose only uncertainty is CLI-logged skips returned everything it can expand.
+    func blocksMembershipExpansion(restrictedVaultIDs: Set<String>) -> Bool {
+        guard !restrictedVaultIDs.contains(vaultID) else { return false }
+        return hasUnidentifiedSkippedItems || !skippedItemIDs.subtracting(cliOmittedItemIDs).isEmpty
+    }
 }
 
 nonisolated struct CLIItemListParseResult: Sendable {
@@ -57,6 +68,27 @@ nonisolated struct CLIItemListParseResult: Sendable {
     /// Complete non-secret evidence only; nil defers folders without dropping ordinary items.
     let folderMembershipEvidence: [String: CLIFolderMembership]?
     var isRestrictedByPolicy = false
+
+    /// Items the CLI logged as skipped are absent, not deleted: retain them like skipped items and
+    /// defer folder membership, which cannot be complete without them.
+    func retainingOmittedItems(_ omitted: CLIOmittedItemsReport) -> CLIItemListParseResult {
+        guard !omitted.isEmpty else { return self }
+        AppLogger.sync.notice(
+            "pass-cli skipped \(omitted.itemIDs.count, privacy: .public) listed items it could not open; retaining them"
+        )
+        var result = CLIItemListParseResult(
+            items: items, skippedItems: skippedItems, totalItemCount: totalItemCount,
+            presenceUncertainty: SyncItemPresenceUncertainty(
+                vaultID: presenceUncertainty.vaultID,
+                skippedItemIDs: presenceUncertainty.skippedItemIDs.union(omitted.itemIDs),
+                hasUnidentifiedSkippedItems: presenceUncertainty.hasUnidentifiedSkippedItems || omitted.hasUnidentifiedItems,
+                cliOmittedItemIDs: presenceUncertainty.cliOmittedItemIDs.union(omitted.itemIDs.subtracting(presenceUncertainty.skippedItemIDs))
+            ),
+            contentProvenance: contentProvenance, folderMembershipEvidence: nil
+        )
+        result.isRestrictedByPolicy = isRestrictedByPolicy
+        return result
+    }
 
     /// A vault the CLI refused to list under its sensitive-content policy. Nothing was observed,
     /// so every existing item is retained exactly like an unidentified skipped item.

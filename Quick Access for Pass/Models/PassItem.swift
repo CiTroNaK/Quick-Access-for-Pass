@@ -135,7 +135,7 @@ extension PassItem {
         switch content {
         case .login(let login):
             derivedSubtitle = login.username.isEmpty ? login.email : login.username
-            derivedURL = login.urls.first
+            derivedURL = login.websiteURLs.first
             derivedHasTOTP = !login.totpUri.isEmpty
         case .creditCard(let card):
             derivedSubtitle = card.cardholderName

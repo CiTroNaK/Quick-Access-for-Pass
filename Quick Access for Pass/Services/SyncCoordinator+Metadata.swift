@@ -30,10 +30,10 @@ extension SyncCoordinator {
         if let capture {
             try await offlineModeService?.consumeSyncResult(
                 fetchResult, capture: capture, metadataProofs: synchronization.offlineMetadataProofs,
-                // A policy-restricted vault returned nothing to expand; it must not block the others.
-                allowMembershipExpansion: fetchResult.skippedItems.isEmpty && fetchResult.presenceUncertainties.allSatisfy {
-                    fetchResult.restrictedVaultIDs.contains($0.vaultID)
-                        || ($0.skippedItemIDs.isEmpty && !$0.hasUnidentifiedSkippedItems)
+                // A policy-restricted vault returned nothing to expand, and CLI-logged skips leave the
+                // rest of their vault complete; neither blocks expansion elsewhere.
+                allowMembershipExpansion: fetchResult.skippedItems.isEmpty && !fetchResult.presenceUncertainties.contains {
+                    $0.blocksMembershipExpansion(restrictedVaultIDs: fetchResult.restrictedVaultIDs)
                 }
             )
         }

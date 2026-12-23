@@ -66,6 +66,16 @@ Pass CLI 2.7.1 and newer report each item's account-wide `last_use_time`, so use
 
 The value is usage, not item content. It never refreshes offline copies, is never written to encrypted snapshots and does not take part in list-versus-view agreement. A missing, null or malformed value leaves the time unknown and does not skip the item. Older CLIs report no value, so **Last used** shows only use through Quick Access.
 
+## Items the CLI skips
+
+`item list` leaves out an item it cannot open instead of failing. This covers a missing key, failed decryption, or content its item model cannot parse, such as an item type newer than the CLI. Since 2.8.2 the last case includes unknown content types, which 2.7.0 returned as an empty note. The CLI logs each skip to stderr as `Error … for item <id>: …`.
+
+Quick Access reads only those fixed messages from a successful list and keeps nothing else from stderr. A skipped item counts as present but unread, like an item Quick Access itself could not decode. Its metadata, offline selection and encrypted copy stay, and folder membership for that vault waits for a complete list. Whole-vault and folder offline expansion continues, in that vault and others, because everything else was listed. In Pass CLI 2.4.2 through 2.8.2, every skip in a vault or folder listing names its item. The ID-less `Error decrypting item key` and `Error decrypting item content` lines come from inner helpers and are always followed by a per-item line, so Quick Access ignores them. A recognised skip message whose ID cannot be read retains every existing item in that vault for that sync. Other releases may word these messages differently, in which case a skipped item can still look deleted. An item deleted in Proton is no longer listed or logged, so it is removed normally.
+
+## Login website addresses
+
+Logins keep websites in `urls` and, in newer Proton clients, in `autofill_urls` with a matching mode. Pass CLI 2.8.2 moves edited URLs into `autofill_urls`, so `urls` can be empty. Quick Access merges both, with `urls` first and duplicates removed. The first address is shown and opened. A missing or null mode means `Default`; a mode that is present but not text counts as unknown. `Pattern`, `RegularExpression` and unknown modes are matching expressions, not addresses, so they are neither shown nor used for AutoFill. `Never` keeps the address visible but excludes it from AutoFill, even when `urls` also lists it. `autofill_urls` is optional, so lists from CLIs that omit it still count as complete.
+
 ## Personal access token support
 
 Quick Access can optionally store a Proton Pass CLI personal access token (PAT) in Keychain from **Settings → Pass CLI**.
@@ -128,7 +138,7 @@ Published-source evidence, compared against 2.7.0 (covering 2.7.1, 2.8.0 and 2.8
 
 - The [JSON list branch](https://github.com/protonpass/pass-cli/blob/2.8.2/pass-cli/src/commands/item/list.rs) still serializes full `ItemsList { items }` under `--show-secrets`, with the same agent-session and sensitive-content policy refusals. Only the non-secret `ItemSummary` and human output changed.
 - The [item envelope](https://github.com/protonpass/pass-cli/blob/2.8.2/pass/src/domain/models/item/mod.rs) adds two always-serialized keys: `last_use_time` (nullable civil date-time, from 2.7.1) and `pinned` (boolean, from 2.8.0). Shape validation ignores extra keys, so neither changes completeness. `last_use_time` is account-wide usage metadata, not a secret.
-- The item model crate moved from `proton-pass-types` 2.1.1 to [2.5.0](https://github.com/protonpass/proton-pass-common/tree/2.5.0/proton-pass-types). Serialized content shapes are unchanged. Updates now preserve unknown protobuf fields and move edited login URLs into `autofill_urls`. Decoding an unknown or missing content type now fails instead of yielding an empty note, so such items are omitted from the list like undecryptable items, as before.
+- The item model crate moved from `proton-pass-types` 2.1.1 to [2.5.0](https://github.com/protonpass/proton-pass-common/tree/2.5.0/proton-pass-types). Serialized content shapes are unchanged. Updates now preserve unknown protobuf fields and move edited login URLs into `autofill_urls`. Decoding an unknown or missing content type now fails instead of yielding an empty note, so the CLI skips such items like undecryptable ones. Quick Access retains them; see [Items the CLI skips](#items-the-cli-skips).
 - [`list_items` pagination](https://github.com/protonpass/pass-cli/blob/2.8.2/pass/src/item/list.rs) is unchanged apart from the two new revision fields. The new in-memory cache switch defaults to enabled and does not change the per-process empty start.
 - The folder-list command and folder model are unchanged. Folder opening now resolves keys from the listed revisions. 2.8.1 fixes PAT sessions that could not open items inside folders.
 

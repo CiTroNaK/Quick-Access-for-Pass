@@ -17,7 +17,7 @@ nonisolated extension AutoFillCredentialDescriptor {
             shareID: shareID,
             title: metadata.title,
             username: metadata.subtitle,
-            urls: login.urls,
+            urls: login.autoFillWebsiteURLs,
             hasTOTP: metadata.hasTOTP
         ))
     }

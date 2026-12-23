@@ -54,13 +54,26 @@ nonisolated enum CLIError: Error, LocalizedError {
     }
 }
 
+/// A successful `item list` run: its JSON plus items the CLI logged as skipped.
+nonisolated struct CLIItemListOutput: Sendable {
+    let stdout: Data
+    let omittedItems: CLIOmittedItemsReport
+}
+
 nonisolated protocol CLIRunning: Sendable {
     func run(executablePath: String, arguments: [String], timeout: TimeInterval) async throws -> Data
     func run(executablePath: String, arguments: [String], timeout: TimeInterval, maximumOutputBytes: Int) async throws -> Data
     func run(executablePath: String, arguments: [String], deadline: CLIExecutionDeadline, maximumOutputBytes: Int) async throws -> Data
+    func runItemList(executablePath: String, arguments: [String], timeout: TimeInterval) async throws -> CLIItemListOutput
 }
 
 extension CLIRunning {
+    /// Fakes report no omissions unless they model CLI stderr.
+    func runItemList(executablePath: String, arguments: [String], timeout: TimeInterval) async throws -> CLIItemListOutput {
+        CLIItemListOutput(stdout: try await run(executablePath: executablePath, arguments: arguments, timeout: timeout),
+                          omittedItems: .none)
+    }
+
     func run(executablePath: String, arguments: [String], deadline: CLIExecutionDeadline, maximumOutputBytes: Int) async throws -> Data {
         let remaining = try deadline.remainingSeconds(at: DispatchTime.now().uptimeNanoseconds)
         return try await run(executablePath: executablePath, arguments: arguments, timeout: remaining, maximumOutputBytes: maximumOutputBytes)
@@ -93,6 +106,10 @@ nonisolated struct LiveCLIRunner: CLIRunning, CLIEnvironmentRunning {
 
     nonisolated func run(executablePath: String, arguments: [String], environmentOverrides: [String: String], timeout: TimeInterval) async throws -> Data {
         try await CLIRunner.run(executablePath: executablePath, arguments: arguments, environmentOverrides: environmentOverrides, timeout: timeout)
+    }
+
+    nonisolated func runItemList(executablePath: String, arguments: [String], timeout: TimeInterval) async throws -> CLIItemListOutput {
+        try await CLIRunner.runItemList(executablePath: executablePath, arguments: arguments, timeout: timeout)
     }
 }
 
@@ -180,10 +197,27 @@ nonisolated enum CLIRunner {
         )
     }
 
+    /// Runs `item list` and also reports items the CLI logged as skipped; see `CLIOmittedItemsReport`.
+    static func runItemList(
+        executablePath: String, arguments: [String], timeout: TimeInterval
+    ) async throws -> CLIItemListOutput {
+        let report = OSAllocatedUnfairLock(initialState: CLIOmittedItemsReport.none)
+        let data = try await runInternal(
+            launch: LaunchInputs(executablePath: executablePath, arguments: arguments, environmentOverrides: [:],
+                                 successStderrObserver: { stderr in
+                                     let scanned = CLIOmittedItemsReport.scan(stderr: stderr)
+                                     report.withLock { $0 = scanned }
+                                 }),
+            timing: Timing(timeout: timeout, deadline: nil), maximumOutputBytes: nil, lifecycleTesting: nil
+        )
+        return CLIItemListOutput(stdout: data, omittedItems: report.withLock { $0 })
+    }
+
     private struct LaunchInputs {
         let executablePath: String
         let arguments: [String]
         let environmentOverrides: [String: String]
+        var successStderrObserver: (@Sendable (Data) -> Void)?
     }
 
     private struct Timing {
@@ -222,7 +256,8 @@ nonisolated enum CLIRunner {
             timeout: timeout, deadline: deadline, cancellationState: cancellationState,
             stdoutLimit: maximumOutputBytes, stderrLimit: maximumOutputBytes == nil ? nil : stderrLimit,
             lifecycleTesting: lifecycleTesting, ioQueue: ioQueue,
-            controlExecutor: controlExecutor, ioExecutor: ioExecutor
+            controlExecutor: controlExecutor, ioExecutor: ioExecutor,
+            successStderrObserver: launch.successStderrObserver
         )
         return try await withTaskCancellationHandler {
             // Native startup uses the operation-owned control executor rather

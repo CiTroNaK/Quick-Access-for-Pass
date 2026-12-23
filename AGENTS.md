@@ -234,7 +234,12 @@ published-release evidence and source-to-binary attestation limits. A vault whos
 CLI listing is refused by the share's sensitive-content policy (CLI 2.7.0+) is
 isolated: it retains existing items like an unidentified skip, never fails other
 vaults' sync, never blocks their membership expansion, and is never deletion
-authority. Keep fetched
+authority. Items a successful `item list` logs as skipped on stderr (fixed `Error … for item <id>` messages, see
+`CLIOmittedItemsReport`) are presence uncertainty, never deletion authority and never block
+membership expansion in any vault (that vault's folder membership still waits). Every vault/folder-listing skip names its
+item; ID-less helper lines are ignored, and only a recognised skip with an unreadable ID retains the whole vault.
+Only those markers are read from stderr, which is never logged or kept. Login websites merge `urls` with optional
+`autofill_urls`; Pattern/RegularExpression/unknown modes (including a present non-text mode) are never addresses and `Never` is excluded from AutoFill. Keep fetched
 items in the caller-owned awaited frame, never in service lifecycle registrations
 or queued work. Capture registries retain metadata only.
 Close admission/revoke persisted captures before joining shutdown frames; reset

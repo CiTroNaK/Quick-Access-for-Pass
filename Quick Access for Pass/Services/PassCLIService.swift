@@ -107,14 +107,14 @@ actor PassCLIService {
             arguments.append("--show-secrets")
         }
         try Task.checkCancellation()
-        let data = try await runner.run(executablePath: selection.path, arguments: arguments, timeout: timeoutSeconds)
+        let output = try await runner.runItemList(executablePath: selection.path, arguments: arguments, timeout: timeoutSeconds)
         let result = try CLIItemListLossyParser.parse(
-            data,
+            output.stdout,
             vaultId: vault.vaultId,
             vaultName: vault.name,
             shareId: vault.shareId,
             contentProvenance: capabilities.supportsShowSecrets ? capabilities.snapshotContentProvenance : .unavailable
-        )
+        ).retainingOmittedItems(output.omittedItems)
         await progress?(.itemsDecoded(
             vaultName: vault.name,
             completedItems: result.items.count,

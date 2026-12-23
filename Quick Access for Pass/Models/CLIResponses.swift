@@ -264,11 +264,112 @@ nonisolated struct CLILoginContent: Sendable {
     let urls: [String]
     let totpUri: String
     let passkeys: [CLIPasskey]
+    /// Per-URL autofill settings. Newer Proton clients (and Pass CLI 2.8.2 edits) may keep a login's
+    /// websites only here, with `urls` empty. `nil` when the CLI does not report the key, so the
+    /// encoded shape still matches older releases that never serialized it.
+    let autofillUrls: [CLIAutofillURL]?
 
     enum CodingKeys: String, CodingKey {
         case email, username, password, urls, passkeys
         case totpUri = "totp_uri"
+        case autofillUrls = "autofill_urls"
     }
+
+    /// Websites to show and open: legacy `urls` first, then autofill entries that are real
+    /// addresses rather than patterns or regular expressions. Duplicates are removed.
+    var websiteURLs: [String] {
+        Self.unique(urls + (autofillUrls ?? []).filter(\.mode.isAddress).map(\.url))
+    }
+
+    /// Websites AutoFill may offer this login for. An autofill entry's mode overrides a legacy
+    /// `urls` entry with the same address, so `Never` excludes it; patterns are never domains.
+    var autoFillWebsiteURLs: [String] {
+        let entries = autofillUrls ?? []
+        var modes: [String: CLIAutofillURL.Mode] = [:]
+        for entry in entries where modes[entry.url] == nil { modes[entry.url] = entry.mode }
+        return Self.unique(urls + entries.map(\.url)).filter { modes[$0]?.allowsAutoFill ?? true }
+    }
+
+    private static func unique(_ values: [String]) -> [String] {
+        var seen: Set<String> = []
+        return values.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+}
+
+/// One `autofill_urls` entry: a URL and how clients should match it.
+nonisolated struct CLIAutofillURL: Codable, Sendable, Equatable {
+    /// Proton's `AutofillUrlMode`. Unknown values stay `.unknown` and are never used for AutoFill.
+    enum Mode: Sendable, Equatable {
+        case `default`, exact, never, startWith, pattern, regularExpression, exactPath
+        case unknown(String)
+
+        init(rawValue: String) {
+            switch rawValue {
+            case "Default": self = .default
+            case "Exact": self = .exact
+            case "Never": self = .never
+            case "StartWith": self = .startWith
+            case "Pattern": self = .pattern
+            case "RegularExpression": self = .regularExpression
+            case "ExactPath": self = .exactPath
+            default: self = .unknown(rawValue)
+            }
+        }
+
+        var rawValue: String {
+            switch self {
+            case .default: "Default"
+            case .exact: "Exact"
+            case .never: "Never"
+            case .startWith: "StartWith"
+            case .pattern: "Pattern"
+            case .regularExpression: "RegularExpression"
+            case .exactPath: "ExactPath"
+            case .unknown(let value): value
+            }
+        }
+
+        /// The URL is a concrete address, not a matching expression.
+        var isAddress: Bool {
+            switch self {
+            case .default, .exact, .never, .startWith, .exactPath: true
+            case .pattern, .regularExpression, .unknown: false
+            }
+        }
+
+        var allowsAutoFill: Bool { isAddress && self != .never }
+    }
+
+    let url: String
+    /// `nil` when the CLI omitted the mode; Proton's protobuf default is `Default`.
+    let rawMode: String?
+
+    var mode: Mode { rawMode.map(Mode.init(rawValue:)) ?? .default }
+
+    enum CodingKeys: String, CodingKey {
+        case url
+        case rawMode = "mode"
+    }
+
+    init(url: String, rawMode: String?) {
+        self.url = url
+        self.rawMode = rawMode
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        url = try container.decodeIfPresent(String.self, forKey: .url) ?? ""
+        // Only an absent or null mode means Default. A present mode that is not text (for example
+        // a protobuf integer) is unreadable, so it becomes unknown and is never used for AutoFill.
+        if try !container.contains(.rawMode) || container.decodeNil(forKey: .rawMode) {
+            rawMode = nil
+        } else {
+            rawMode = (try? container.decode(String.self, forKey: .rawMode)) ?? Self.unreadableMode
+        }
+    }
+
+    /// Stands in for a mode value that is present but not text; it maps to `.unknown`.
+    static let unreadableMode = ""
 }
 
 extension CLILoginContent: Codable {
@@ -282,6 +383,8 @@ extension CLILoginContent: Codable {
         urls = try c.decodeIfPresent([String].self, forKey: .urls) ?? []
         totpUri = try c.decodeIfPresent(String.self, forKey: .totpUri) ?? ""
         passkeys = try c.decodeIfPresent([CLIPasskey].self, forKey: .passkeys) ?? []
+        // A malformed list must not make the login undecodable; it then counts as unreported.
+        autofillUrls = try? c.decodeIfPresent([CLIAutofillURL].self, forKey: .autofillUrls)
     }
 }
 
