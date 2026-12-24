@@ -43,6 +43,17 @@ struct StatusBarMenuTests {
         }
     }
 
+    @Test func deliberateSignOutIsNotOfferedAsALoginProblem() {
+        let fixture = Fixture()
+        fixture.cli.health = .notLoggedIn
+        fixture.cli.isSignedOutWhileIdle = true
+        let menu = fixture.controller.makeMenu()
+        menu.update()
+        #expect(menu.items.contains { $0.title == PassCLIHealth.notLoggedIn.loginActionTitle } == false)
+        let label = String(localized: "Pass CLI")
+        #expect(menu.items.first?.title == String(localized: "\(label): signed out until needed"))
+    }
+
     @Test func refreshAndQuitKeepTheirShortcutsAndCallbacks() throws {
         let fixture = Fixture()
         let menu = fixture.controller.makeMenu()

@@ -295,6 +295,25 @@ struct SSHProxyCoordinatorKeyCacheTests {
         controller.cancelAll()
     }
 
+    @Test("an agent started during a deliberate idle sign-out is not degraded")
+    func startDuringIdleSignOutIsOk() async throws {
+        defer { cleanup() }
+        let listenPath = NSTemporaryDirectory() + UUID().uuidString + ".sock"
+        let cliStore = PassCLIStatusStore()
+        cliStore.health = .notLoggedIn
+        cliStore.isSignedOutWhileIdle = true
+        let coordinator = try makeCoordinator(listenPath: listenPath, passCLIStatusStore: cliStore)
+        let controller = try makeAuthController()
+        coordinator.authWindowController = controller
+
+        await coordinator.startProxy()
+
+        #expect(coordinator.proxy != nil)
+        #expect(healthStore.sshHealth == .ok())
+        await coordinator.teardown()
+        controller.cancelAll()
+    }
+
     @Test("the setup snapshot treats a saved vault filter as already applied")
     func setupSeedsSavedVaultFilter() async throws {
         defer { cleanup() }

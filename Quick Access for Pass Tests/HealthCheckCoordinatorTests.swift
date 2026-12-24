@@ -238,6 +238,75 @@ struct HealthCheckCoordinatorTests {
         #expect(handler.transitions == [.notLoggedIn, .notLoggedIn, .ok])
     }
 
+    // MARK: - Deliberate idle sign-out
+
+    @Test("a deliberate sign-out and the login after it are hidden from the proxies")
+    func deliberateSignOutIsHiddenFromProxies() async {
+        let h = makeHarness()
+        let handler = FakePassCLITransitionHandler()
+        h.coordinator.passCLITransitionHandler = handler
+        h.cliStore.isSignedOutWhileIdle = true
+        h.cliChecker.nextOutcome = PassCLIProbeOutcome(health: .notLoggedIn, identity: nil, version: nil)
+
+        await h.coordinator.tickCLI()
+        await h.coordinator.tickCLI()
+        await h.coordinator.reportAuthenticationFailure()
+        #expect(handler.transitions == [.notLoggedIn, .notLoggedIn, .notLoggedIn])
+
+        h.cliChecker.nextOutcome = PassCLIProbeOutcome(health: .ok, identity: nil, version: nil)
+        await h.coordinator.tickCLI()
+        h.cliStore.isSignedOutWhileIdle = false
+        await h.coordinator.tickCLI()
+
+        #expect(h.runDispatcher.cliTransitions.isEmpty)
+        #expect(h.sshDispatcher.cliTransitions.isEmpty)
+    }
+
+    @Test("the proxies learn of a lost session once when signing back in fails")
+    func failedResumeReachesProxies() async {
+        let h = makeHarness()
+        h.cliStore.isSignedOutWhileIdle = true
+        h.cliChecker.nextOutcome = PassCLIProbeOutcome(health: .notLoggedIn, identity: nil, version: nil)
+        await h.coordinator.tickCLI()
+
+        h.cliStore.isSignedOutWhileIdle = false
+        await h.coordinator.tickCLI()
+        await h.coordinator.tickCLI()
+
+        #expect(h.runDispatcher.cliTransitions == [.notLoggedIn])
+        #expect(h.sshDispatcher.cliTransitions == [.notLoggedIn])
+    }
+
+    @Test("proxy probes keep running during a deliberate sign-out")
+    func probesRunDuringDeliberateSignOut() async {
+        let h = makeHarness()
+        h.cliStore.health = .notLoggedIn
+        h.cliStore.isSignedOutWhileIdle = true
+        h.runDispatcher.lastEnabled = true
+        h.runDispatcher.isProxyLive = true
+        h.sshDispatcher.lastEnabled = true
+        h.sshDispatcher.isProxyLive = true
+
+        await h.coordinator.tickRun()
+        await h.coordinator.tickSSH()
+
+        #expect(h.runChecker.callCount == 1)
+        #expect(h.sshChecker.callCount == 1)
+    }
+
+    @Test("only a logged-out state can count as a deliberate sign-out", arguments: [
+        (PassCLIHealth.ok, PassCLIHealth.ok), (.notLoggedIn, .ok),
+        (.localSessionUnreadable, .localSessionUnreadable), (.notInstalled, .notInstalled),
+        (.failed(reason: "x"), .failed(reason: "x"))
+    ])
+    func effectiveHealth(health: PassCLIHealth, expected: PassCLIHealth) {
+        let store = PassCLIStatusStore()
+        store.health = health
+        #expect(store.effectiveHealth == health)
+        store.isSignedOutWhileIdle = true
+        #expect(store.effectiveHealth == expected)
+    }
+
     // MARK: - Flow B/C: hard gate
 
     @Test("runTick skipped when CLI is not ok")

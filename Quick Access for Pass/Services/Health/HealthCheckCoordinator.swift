@@ -3,8 +3,8 @@ import Foundation
 import Observation
 
 /// Coordinates scheduling of pass-cli, Run proxy, and SSH proxy health checks.
-/// Gates SSH and Run probes on `PassCLIStatusStore.health == .ok` so no probe
-/// work runs while pass-cli is logged out. Sole writer of `PassCLIStatusStore`.
+/// Gates SSH and Run probes on `PassCLIStatusStore.effectiveHealth == .ok` so no probe
+/// work runs while pass-cli is unexpectedly logged out. Sole writer of `PassCLIStatusStore`.
 ///
 /// This type is the single owner of "when a health check runs." Probe
 /// classification logic lives in the `*Checker` types; auto-heal and lifecycle
@@ -45,6 +45,8 @@ final class HealthCheckCoordinator {
     /// during the first call's `await tickCLI()` from slipping past the
     /// `cliTask == nil` check and spawning duplicate task loops (EH7).
     private var isStarting: Bool = false
+    /// The proxies were not told about the current logged-out state because it is deliberate.
+    private var isSignOutHiddenFromProxies = false
 
     init(
         cliStore: PassCLIStatusStore,
@@ -147,6 +149,7 @@ final class HealthCheckCoordinator {
         )
 
         guard !Task.isCancelled else { return }
+        await dispatchToProxies(previous: previous)
         guard previous != outcome.health else {
             // The saved PAT may have been unavailable while Keychain was locked.
             // Recheck availability without redispatching proxy lifecycle transitions.
@@ -156,9 +159,19 @@ final class HealthCheckCoordinator {
             }
             return
         }
-        runCoordinator.handleCLIHealthTransition(to: outcome.health)
-        await sshCoordinator.handleCLIHealthTransition(to: outcome.health)
         passCLITransitionHandler?.handleCLIHealthTransition(to: outcome.health)
+    }
+
+    /// Tells the proxies about a change in `effectiveHealth`. A deliberate idle sign-out is hidden,
+    /// so it neither degrades them nor revokes their in-memory keys and values. If signing back in
+    /// fails, the sign-out stops being expected and the next call reports it as a lost session.
+    private func dispatchToProxies(previous: PassCLIHealth) async {
+        let lastSeen = isSignOutHiddenFromProxies && previous == .notLoggedIn ? .ok : previous
+        let current = cliStore.effectiveHealth
+        isSignOutHiddenFromProxies = current != cliStore.health
+        guard current != lastSeen else { return }
+        runCoordinator.handleCLIHealthTransition(to: current)
+        await sshCoordinator.handleCLIHealthTransition(to: current)
     }
 
     /// Records a CLI authentication failure immediately, without waiting for the next probe.
@@ -169,10 +182,7 @@ final class HealthCheckCoordinator {
         cliStore.health = health
         cliStore.identity = nil
 
-        if previous != health {
-            runCoordinator.handleCLIHealthTransition(to: health)
-            await sshCoordinator.handleCLIHealthTransition(to: health)
-        }
+        await dispatchToProxies(previous: previous)
         guard !Task.isCancelled, cliStore.health == health else { return }
         passCLITransitionHandler?.handleCLIHealthTransition(to: health)
     }
@@ -200,7 +210,7 @@ final class HealthCheckCoordinator {
     /// Executes one Run probe tick body. Gated on CLI health and proxy liveness.
     /// - Note: Test seam — do not inline into the loop factory.
     func tickRun() async {
-        guard cliStore.health == .ok else { return }
+        guard cliStore.effectiveHealth == .ok else { return }
         guard runCoordinator.lastEnabled, runCoordinator.isProxyLive else { return }
 
         let path = NSString(string: DefaultsKey.runProxySocketPath).expandingTildeInPath
@@ -213,7 +223,7 @@ final class HealthCheckCoordinator {
     /// Executes one SSH probe tick body. Gated on CLI health and proxy liveness.
     /// - Note: Test seam — do not inline into the loop factory.
     func tickSSH() async {
-        guard cliStore.health == .ok else { return }
+        guard cliStore.effectiveHealth == .ok else { return }
         guard sshCoordinator.lastEnabled, sshCoordinator.isProxyLive else { return }
 
         let path = NSString(string: SSHAgentConstants.defaultProxySocketPath).expandingTildeInPath

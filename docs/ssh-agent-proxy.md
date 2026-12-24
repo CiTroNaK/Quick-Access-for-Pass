@@ -71,7 +71,7 @@ The prompt remains usable without extra metadata. Display labels and pane detail
 1. Confirm **Enable SSH proxy** is on.
 2. Check that `IdentityAgent` names `~/.ssh/quick-access-agent.sock`.
 3. Sync, so new or changed SSH key items are listed, and check them with **Show Keys…**.
-4. Check the SSH status row in Settings. It shows as degraded while Pass CLI is logged out or failing; keys with an offline copy can still sign.
+4. Check the SSH status row in Settings. It shows as degraded while Pass CLI is logged out or failing; keys with an offline copy can still sign. A sign-out by [Signed in only while in use](pass-cli.md#signed-in-only-while-in-use) is expected and does not degrade it.
 5. Review vault filters and remembered denials.
 
 If a GUI app differs from Terminal, review that app's command-display and remembered-decision settings. Do not assume a terminal approval covers the GUI app.

@@ -58,6 +58,16 @@ final class PassCLIStatusStore {
     ]
     var latestBundledVersion: PassCLIVersion?
     var recommendedVersionWarning: PassCLIRecommendedVersionWarning?
+    /// True while Quick Access deliberately keeps Pass CLI signed out ("Signed in only while in use"),
+    /// until a demand sign-in settles. Never authorization.
+    var isSignedOutWhileIdle = false
+
+    /// Health as SSH and Run see it. A deliberate sign-out counts as `.ok`: it is not a lost
+    /// session, and a live read signs back in on demand. Decides whether work is attempted, never
+    /// whether it is authorized.
+    var effectiveHealth: PassCLIHealth {
+        isSignedOutWhileIdle && health == .notLoggedIn ? .ok : health
+    }
 
     init() {}
 

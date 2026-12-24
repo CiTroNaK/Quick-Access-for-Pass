@@ -19,12 +19,16 @@ nonisolated enum MenuBarHealthAggregator {
         sshHealth: ProxyHealthState,
         runHealth: ProxyHealthState,
         cliHealth: PassCLIHealth,
-        cliRecommendedVersionWarning: Bool = false
+        cliRecommendedVersionWarning: Bool = false,
+        cliSignedOutWhileIdle: Bool = false
     ) -> MenuBarStatus {
         var errorServices: [String] = []
         var degradedServices: [String] = []
 
-        classifyCLI(cliHealth, errors: &errorServices, degraded: &degradedServices)
+        // A deliberate idle sign-out is the expected resting state, not a warning.
+        if !(cliHealth == .notLoggedIn && cliSignedOutWhileIdle) {
+            classifyCLI(cliHealth, errors: &errorServices, degraded: &degradedServices)
+        }
         if cliHealth == .ok, cliRecommendedVersionWarning {
             degradedServices.append("Pass CLI")
         }

@@ -172,4 +172,26 @@ struct MenuBarHealthAggregatorTests {
         )
         #expect(result == .error(services: ["Run Proxy"]))
     }
+
+    @Test("deliberate idle sign-out is not a warning")
+    func idleSignOutIsNormal() {
+        let result = MenuBarHealthAggregator.aggregate(
+            sshHealth: .disabled,
+            runHealth: .disabled,
+            cliHealth: .notLoggedIn,
+            cliSignedOutWhileIdle: true
+        )
+        #expect(result == .normal)
+    }
+
+    @Test("idle flag does not hide other CLI failures")
+    func idleFlagKeepsErrors() {
+        let result = MenuBarHealthAggregator.aggregate(
+            sshHealth: .disabled,
+            runHealth: .disabled,
+            cliHealth: .localSessionUnreadable,
+            cliSignedOutWhileIdle: true
+        )
+        #expect(result == .error(services: ["Pass CLI"]))
+    }
 }

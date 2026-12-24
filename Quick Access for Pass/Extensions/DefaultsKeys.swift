@@ -30,4 +30,5 @@ nonisolated enum DefaultsKey {
     static let lockoutEnabled = "lockoutEnabled"
     static let lockoutTimeout = "lockoutTimeout"
     static let lockOnSystemLock = "lockOnSystemLock"
+    static let passCLIIdleSignOutEnabled = "passCLIIdleSignOutEnabled"
 }

@@ -17,6 +17,7 @@ final class AppTerminationCoordinator {
     private let stopOfflineWork: @MainActor @Sendable () async -> Void
     private let stopMaintenance: @MainActor @Sendable () async -> Void
     private let stopBroker: @MainActor @Sendable () async -> Void
+    private let signOutIdleCLI: @MainActor @Sendable () async -> Void
     private let reply: @MainActor @Sendable () -> Void
     private var state: State = .idle
     private var terminationTask: Task<Void, Never>?
@@ -29,6 +30,7 @@ final class AppTerminationCoordinator {
         stopOfflineWork: @escaping @MainActor @Sendable () async -> Void = {},
         stopMaintenance: @escaping @MainActor @Sendable () async -> Void,
         stopBroker: @escaping @MainActor @Sendable () async -> Void,
+        signOutIdleCLI: @escaping @MainActor @Sendable () async -> Void = {},
         reply: @escaping @MainActor @Sendable () -> Void
     ) {
         self.cancelStartup = cancelStartup
@@ -38,6 +40,7 @@ final class AppTerminationCoordinator {
         self.stopOfflineWork = stopOfflineWork
         self.stopMaintenance = stopMaintenance
         self.stopBroker = stopBroker
+        self.signOutIdleCLI = signOutIdleCLI
         self.reply = reply
     }
 
@@ -77,6 +80,8 @@ final class AppTerminationCoordinator {
         await stopMaintenance()
         await awaitBrokerStart()
         await stopBroker()
+        // Bounded inside the coordinator; a no-op unless "Signed in only while in use" applies.
+        await signOutIdleCLI()
         state = .finished
         terminationTask = nil
         reply()

@@ -4,6 +4,7 @@ import SwiftUI
 /// Snapshot-backed native menu content; obtains Settings from its own SwiftUI environment.
 struct StatusBarMenuContent: View {
     let cliHealth: PassCLIHealth
+    var isCLISignedOutWhileIdle = false
     let recommendedVersionWarning: PassCLIRecommendedVersionWarning?
     let sshHealth: ProxyHealthState
     let runHealth: ProxyHealthState
@@ -21,7 +22,7 @@ struct StatusBarMenuContent: View {
             if runHealth != .disabled {
                 proxyStatusRow(label: String(localized: "Run Proxy"), health: runHealth)
             }
-            if cliHealth.requiresAuthenticationRecovery {
+            if cliHealth.requiresAuthenticationRecovery, !isCLISignedOutWhileIdle {
                 Button(cliHealth.loginActionTitle, action: onLoginPassCLI)
             }
             Divider()
@@ -44,6 +45,9 @@ struct StatusBarMenuContent: View {
         case .ok:
             text = String(localized: "\(label): Connected")
             color = .systemGreen
+        case .notLoggedIn where isCLISignedOutWhileIdle:
+            text = String(localized: "\(label): signed out until needed")
+            color = .systemGray
         case .notLoggedIn:
             text = String(localized: "\(label): not logged in")
             color = .systemOrange
